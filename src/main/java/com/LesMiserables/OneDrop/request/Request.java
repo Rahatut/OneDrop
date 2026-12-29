@@ -1,6 +1,7 @@
 package com.LesMiserables.OneDrop.request;
 
-import com.LesMiserables.OneDrop.common.ApiException;
+import com.LesMiserables.OneDrop.common.BloodType;
+import com.LesMiserables.OneDrop.common.error.ApiException;
 import com.LesMiserables.OneDrop.donor.Donor;
 import com.LesMiserables.OneDrop.recipient.Recipient;
 import jakarta.persistence.Column;
@@ -17,7 +18,13 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 
+/**
+ * A request for blood. All changes of state go through the methods below:
+ * PENDING -> MATCHED -> FULFILLED, with CANCELLED and EXPIRED as the other ways to close.
+ */
 @Entity
 @Table(name = "requests")
 public class Request {
@@ -63,12 +70,13 @@ public class Request {
     protected Request() {
     }
 
-    public Request(Recipient recipient, String patientName, String bloodType, String hospital, String city,
+    public Request(Recipient recipient, String patientName, BloodType bloodType, String hospital, String city,
                    String contactNumber, Urgency urgency, double latitude, double longitude,
-                   LocalDateTime requiredBy) {
+                   LocalDateTime requiredBy, LocalDateTime now) {
+        checkDeadline(urgency, requiredBy, now);
         this.recipient = recipient;
         this.patientName = patientName;
-        this.bloodType = bloodType;
+        this.bloodType = bloodType.label();
         this.hospital = hospital;
         this.city = city;
         this.contactNumber = contactNumber;
@@ -77,43 +85,90 @@ public class Request {
         this.longitude = longitude;
         this.requiredBy = requiredBy;
         this.status = Status.PENDING;
-        this.createdAt = LocalDateTime.now();
+        this.createdAt = now;
     }
 
     // ----- state changes -----
 
-    public void accept(Donor donor) {
-        requireStatus(Status.PENDING, "Only pending requests can be accepted");
+    public void accept(Donor donor, LocalDateTime now) {
+        requireStatus(Status.PENDING, "This request is no longer open");
+        if (requiredBy.isBefore(now)) {
+            throw ApiException.badRequest("This request has expired");
+        }
+        if (!donor.isEligibleOn(now.toLocalDate())) {
+            throw ApiException.badRequest("You can donate again from " + donor.nextEligibleDate(now.toLocalDate()));
+        }
+        if (!canBeServedBy(donor)) {
+            throw ApiException.badRequest("Your blood type is not compatible with this request");
+        }
+        if (isOwnedBy(donor)) {
+            throw ApiException.badRequest("You cannot accept your own request");
+        }
         matchedDonor = donor;
         status = Status.MATCHED;
     }
 
-    public void withdraw() {
+    /** The matched donor steps back and the request opens up again. */
+    public void withdraw(Donor donor) {
+        if (matchedDonor == null || !Objects.equals(matchedDonor.getId(), donor.getId())) {
+            throw ApiException.forbidden("You are not matched to this request");
+        }
         requireStatus(Status.MATCHED, "Only matched requests can be withdrawn from");
         matchedDonor = null;
         status = Status.PENDING;
     }
 
-    public void fulfil() {
-        requireStatus(Status.MATCHED, "Only matched requests can be marked fulfilled");
+    public void fulfil(LocalDateTime now) {
+        requireStatus(Status.MATCHED, "Only matched requests can be marked as donated");
         status = Status.FULFILLED;
-        fulfilledAt = LocalDateTime.now();
-        matchedDonor.setLastDonationDate(LocalDate.now());
+        fulfilledAt = now;
+        // Confirmed late: the donation cannot have been after the day the blood was needed.
+        LocalDate neededOn = requiredBy.toLocalDate();
+        matchedDonor.recordDonation(neededOn.isBefore(now.toLocalDate()) ? neededOn : now.toLocalDate());
     }
 
+    // The donor stays on a cancelled request, so they can see what happened to it.
     public void cancel() {
         requireOpen();
-        matchedDonor = null;
         status = Status.CANCELLED;
     }
 
-    public void reschedule(LocalDateTime newRequiredBy) {
+    public void reschedule(LocalDateTime newRequiredBy, LocalDateTime now) {
         requireOpen();
+        checkDeadline(urgency, newRequiredBy, now);
         requiredBy = newRequiredBy;
     }
 
-    public void expire() {
-        status = Status.EXPIRED;
+    // ----- questions -----
+
+    public boolean isOpenForDonors(LocalDateTime now) {
+        return status == Status.PENDING && !requiredBy.isBefore(now);
+    }
+
+    public boolean canBeServedBy(Donor donor) {
+        var from = BloodType.fromLabel(donor.getBloodType());
+        var to = BloodType.fromLabel(bloodType);
+        return from.isPresent() && to.isPresent() && from.get().canDonateTo(to.get());
+    }
+
+    /** True when the donor and the recipient are the same person (a BOTH account). */
+    public boolean isOwnedBy(Donor donor) {
+        return recipient.getUser().getEmail().equalsIgnoreCase(donor.getUser().getEmail());
+    }
+
+    /** Phone numbers are shared only while a match stands or after it succeeded. */
+    public boolean sharesContacts() {
+        return matchedDonor != null && (status == Status.MATCHED || status == Status.FULFILLED);
+    }
+
+    private static void checkDeadline(Urgency urgency, LocalDateTime requiredBy, LocalDateTime now) {
+        if (!requiredBy.isAfter(now)) {
+            throw ApiException.badRequest("The required date must be in the future");
+        }
+        long daysAhead = ChronoUnit.DAYS.between(now.toLocalDate(), requiredBy.toLocalDate());
+        if (urgency != null && daysAhead > urgency.maxDaysAhead()) {
+            throw ApiException.badRequest("That date is too far off for " + urgency.name().toLowerCase() + " urgency");
+        }
     }
 
     private void requireStatus(Status expected, String message) {

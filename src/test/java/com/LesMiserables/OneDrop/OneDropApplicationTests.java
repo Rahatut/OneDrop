@@ -1,18 +1,22 @@
 package com.LesMiserables.OneDrop;
 
+import com.LesMiserables.OneDrop.request.RequestExpiryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -28,6 +32,12 @@ class OneDropApplicationTests {
 
     @Autowired
     private ObjectMapper json;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private RequestExpiryService expiry;
 
     private String register(String email, String phone, String role, String bloodType) throws Exception {
         Map<String, Object> body = new HashMap<>(Map.of(
@@ -95,6 +105,59 @@ class OneDropApplicationTests {
                 .andExpect(jsonPath("$[0].id").value(id));
         mvc.perform(send(get("/api/users/me"), donor, null))
                 .andExpect(jsonPath("$.eligibleToDonate").value(false));
+    }
+
+    @Test
+    void closingAndExpiringRequests() throws Exception {
+        String recipient = register("r3@example.com", "01700000011", "RECIPIENT", null);
+        String donor = register("d2@example.com", "01700000012", "DONOR", "AB+");
+
+        // The same phone number written differently is still taken.
+        mvc.perform(send(post("/api/auth/register"), null, Map.of("email", "r4@example.com",
+                        "password", "password123", "fullName", "r4", "phone", "017-0000 0011", "role", "RECIPIENT")))
+                .andExpect(status().isConflict());
+
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Dhaka")).withNano(0);
+        Map<String, Object> body = new HashMap<>(Map.of(
+                "patientName", "Patient", "bloodType", "AB+", "hospital", "DMCH", "city", "Dhaka",
+                "contactNumber", "01700000019", "urgency", "HIGH", "latitude", 23.72, "longitude", 90.39,
+                "requiredBy", now.plusDays(10).toString()));
+
+        // Ten days away is not "high" urgency.
+        mvc.perform(send(post("/api/requests"), recipient, body)).andExpect(status().isBadRequest());
+        body.put("requiredBy", now.plusDays(2).toString());
+
+        long first = create(recipient, body);
+        mvc.perform(send(put("/api/requests/" + first + "/accept"), donor, null)).andExpect(status().isOk());
+        mvc.perform(send(delete("/api/requests/" + first), recipient, null)).andExpect(status().isBadRequest());
+
+        // A cancelled match stays visible to the donor, without the phone number.
+        mvc.perform(send(put("/api/requests/" + first + "/cancel"), recipient, null)).andExpect(status().isOk());
+        mvc.perform(send(get("/api/matches"), donor, null))
+                .andExpect(jsonPath("$[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$[0].contactNumber").isEmpty());
+
+        // A matched request one day overdue can still be confirmed; an unmatched one cannot be accepted.
+        long matched = create(recipient, body);
+        long open = create(recipient, body);
+        mvc.perform(send(put("/api/requests/" + matched + "/accept"), donor, null)).andExpect(status().isOk());
+        jdbc.update("update requests set required_by = ? where id in (?, ?)", now.minusDays(1), matched, open);
+        expiry.expireOverdueRequests();
+        mvc.perform(send(get("/api/requests/mine"), recipient, null))
+                .andExpect(jsonPath("$[?(@.id == " + matched + ")].status").value("MATCHED"))
+                .andExpect(jsonPath("$[?(@.id == " + open + ")].status").value("EXPIRED"));
+        mvc.perform(send(put("/api/requests/" + matched + "/complete"), recipient, null))
+                .andExpect(jsonPath("$.status").value("FULFILLED"));
+        // The donation is dated the day the blood was needed, not the day it was confirmed.
+        mvc.perform(send(get("/api/users/me"), donor, null))
+                .andExpect(jsonPath("$.lastDonationDate").value(now.minusDays(1).toLocalDate().toString()));
+    }
+
+    private long create(String token, Map<String, Object> body) throws Exception {
+        String response = mvc.perform(send(post("/api/requests"), token, body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return json.readTree(response).get("id").asLong();
     }
 
     @Test

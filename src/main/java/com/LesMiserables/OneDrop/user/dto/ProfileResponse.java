@@ -1,4 +1,4 @@
-package com.LesMiserables.OneDrop.user;
+package com.LesMiserables.OneDrop.user.dto;
 
 import java.time.LocalDate;
 

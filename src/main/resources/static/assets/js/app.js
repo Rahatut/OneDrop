@@ -216,6 +216,8 @@ function ownRequestCard(r) {
                 ${matched
                     ? html`<p><strong>${r.donorName}</strong> is donating. Call <a href="tel:${r.donorPhone}">${r.donorPhone}</a></p>`
                     : html`<p class="muted">Waiting for a compatible donor to accept.</p>`}
+                ${matched && dueText(r.requiredBy).startsWith('Was needed')
+                    ? html`<p class="muted">Did the donation happen? Confirm within 3 days of that date, or this request closes.</p>` : ''}
                 <div class="actions">
                     ${matched ? html`<button class="btn small" data-complete="${r.id}">Mark as donated</button>` : ''}
                     <button class="btn small quiet" data-cancel="${r.id}">Cancel request</button>

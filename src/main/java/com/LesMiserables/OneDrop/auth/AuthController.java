@@ -1,5 +1,8 @@
-package com.LesMiserables.OneDrop.authentication;
+package com.LesMiserables.OneDrop.auth;
 
+import com.LesMiserables.OneDrop.auth.dto.AuthResponse;
+import com.LesMiserables.OneDrop.auth.dto.LoginRequest;
+import com.LesMiserables.OneDrop.auth.dto.RegisterRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,7 +24,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody AuthRequest request) {
+    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
     }
 }

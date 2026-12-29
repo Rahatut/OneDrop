@@ -27,7 +27,7 @@
         fillTable(document.getElementById('rows'), 7, () => api('/matches'), 'No matches yet.', r => {
             const phone = role === 'DONOR' ? r.contactNumber : r.donorPhone;
             return html`<tr><td>${r.donorName}</td><td>${r.recipientName}</td><td><span class="type-tag">${r.bloodType}</span></td>
-                <td>${formatDate(r.requiredBy)}</td><td>${r.hospital}</td><td><a href="tel:${phone}">${phone}</a></td><td>${badge(r.status)}</td></tr>`;
+                <td>${formatDate(r.requiredBy)}</td><td>${r.hospital}</td><td>${phone ? html`<a href="tel:${phone}">${phone}</a>` : '-'}</td><td>${badge(r.status)}</td></tr>`;
         });
     }
 </script>

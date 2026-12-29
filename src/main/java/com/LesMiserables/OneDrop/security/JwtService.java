@@ -1,4 +1,4 @@
-package com.LesMiserables.OneDrop.authentication;
+package com.LesMiserables.OneDrop.security;
 
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
@@ -10,11 +10,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-public class JWTUtil {
+public class JwtService {
     private final SecretKey SECRET_KEY;
     private final long EXPIRATION;
 
-    public JWTUtil(@Value("${jwt.secret}") String secret,
+    public JwtService(@Value("${jwt.secret}") String secret,
                    @Value("${jwt.expiration}") long expiration) {
         this.SECRET_KEY = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.EXPIRATION = expiration;

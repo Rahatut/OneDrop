@@ -1,4 +1,4 @@
-package com.LesMiserables.OneDrop.authentication;
+package com.LesMiserables.OneDrop.security;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -15,11 +15,11 @@ import java.io.IOException;
 import java.util.List;
 
 // Deliberately not a @Component: SecurityConfig adds it to the security chain only.
-public class JWTAuthFilter extends OncePerRequestFilter {
-    private final JWTUtil jwtUtil;
+public class JwtAuthFilter extends OncePerRequestFilter {
+    private final JwtService jwtService;
 
-    public JWTAuthFilter(JWTUtil jwtUtil) {
-        this.jwtUtil = jwtUtil;
+    public JwtAuthFilter(JwtService jwtService) {
+        this.jwtService = jwtService;
     }
 
     @Override
@@ -29,7 +29,7 @@ public class JWTAuthFilter extends OncePerRequestFilter {
 
         if (header != null && header.startsWith("Bearer ")) {
             try {
-                Claims claims = jwtUtil.validateToken(header.substring(7));
+                Claims claims = jwtService.validateToken(header.substring(7));
                 var auth = new UsernamePasswordAuthenticationToken(
                         claims.getSubject(),
                         null,

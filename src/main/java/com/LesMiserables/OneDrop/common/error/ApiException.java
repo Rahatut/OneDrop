@@ -1,4 +1,4 @@
-package com.LesMiserables.OneDrop.common;
+package com.LesMiserables.OneDrop.common.error;
 
 import org.springframework.http.HttpStatus;
 

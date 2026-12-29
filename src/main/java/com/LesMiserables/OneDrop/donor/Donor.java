@@ -15,7 +15,7 @@ import java.time.LocalDate;
 @Entity
 @Table(name = "donors")
 public class Donor {
-    private static final int DAYS_BETWEEN_DONATIONS = 90;
+    private static final int REST_DAYS = 90;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -39,13 +39,18 @@ public class Donor {
         this.lastDonationDate = lastDonationDate;
     }
 
-    public boolean isEligibleToDonate() {
-        return !LocalDate.now().isBefore(nextEligibleDate());
+    /** A donor may give again once more than 90 days have passed. */
+    public boolean isEligibleOn(LocalDate day) {
+        return lastDonationDate == null || day.isAfter(lastDonationDate.plusDays(REST_DAYS));
     }
 
-    /** First day on which more than 90 days have passed since the last donation. */
-    public LocalDate nextEligibleDate() {
-        return lastDonationDate == null ? LocalDate.now() : lastDonationDate.plusDays(DAYS_BETWEEN_DONATIONS + 1);
+    /** The first day this donor may give, or today if that has already arrived. */
+    public LocalDate nextEligibleDate(LocalDate today) {
+        return isEligibleOn(today) ? today : lastDonationDate.plusDays(REST_DAYS + 1);
+    }
+
+    public void recordDonation(LocalDate day) {
+        lastDonationDate = day;
     }
 
     public Long getId() {
@@ -58,10 +63,6 @@ public class Donor {
 
     public LocalDate getLastDonationDate() {
         return lastDonationDate;
-    }
-
-    public void setLastDonationDate(LocalDate lastDonationDate) {
-        this.lastDonationDate = lastDonationDate;
     }
 
     public User getUser() {

@@ -1,5 +1,7 @@
-package com.LesMiserables.OneDrop.authentication;
+package com.LesMiserables.OneDrop.config;
 
+import com.LesMiserables.OneDrop.security.JwtAuthFilter;
+import com.LesMiserables.OneDrop.security.JwtService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -23,7 +25,7 @@ public class SecurityConfig {
 
     // The frontend is served by this app, so no CORS configuration is needed.
     @Bean
-    SecurityFilterChain security(HttpSecurity http, JWTUtil jwtUtil) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, JwtService jwtService) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable()) // no cookies: the token travels in a header
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -40,7 +42,7 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .httpBasic(httpBasic -> httpBasic.disable())
                 .formLogin(form -> form.disable())
-                .addFilterBefore(new JWTAuthFilter(jwtUtil), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new JwtAuthFilter(jwtService), UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 }

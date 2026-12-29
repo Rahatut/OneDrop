@@ -1,6 +1,6 @@
 package com.LesMiserables.OneDrop.donor;
 
-import org.springframework.transaction.annotation.Transactional;
+import com.LesMiserables.OneDrop.donor.dto.DonorSummary;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -10,15 +10,14 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/donors")
 public class DonorController {
-    private final DonorRepository donors;
+    private final DonorService service;
 
-    public DonorController(DonorRepository donors) {
-        this.donors = donors;
+    public DonorController(DonorService service) {
+        this.service = service;
     }
 
     @GetMapping
-    @Transactional(readOnly = true)
     public List<DonorSummary> list() {
-        return donors.findAll().stream().map(DonorSummary::of).toList();
+        return service.list();
     }
 }

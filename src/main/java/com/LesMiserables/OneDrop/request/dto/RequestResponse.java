@@ -1,11 +1,12 @@
-package com.LesMiserables.OneDrop.request;
+package com.LesMiserables.OneDrop.request.dto;
+
+import com.LesMiserables.OneDrop.request.Request;
+import com.LesMiserables.OneDrop.request.Status;
+import com.LesMiserables.OneDrop.request.Urgency;
 
 import java.time.LocalDateTime;
 
-/**
- * What the API returns for a request. Phone numbers are filled in only for the two people in a
- * match (and the recipient who owns the request).
- */
+/** What the API returns for a request. What is filled in depends on who is looking. */
 public record RequestResponse(
         Long id,
         String recipientName,
@@ -27,13 +28,13 @@ public record RequestResponse(
 
     /** For the recipient who owns the request. */
     public static RequestResponse forRecipient(Request r) {
-        String donorPhone = r.getMatchedDonor() == null ? null : r.getMatchedDonor().getUser().getPhone();
+        String donorPhone = r.sharesContacts() ? r.getMatchedDonor().getUser().getPhone() : null;
         return build(r, donorPhone, r.getContactNumber(), null);
     }
 
-    /** For the donor matched to the request. */
+    /** For a donor who is, or was, matched to the request. */
     public static RequestResponse forMatchedDonor(Request r) {
-        return build(r, null, r.getContactNumber(), null);
+        return build(r, null, r.sharesContacts() ? r.getContactNumber() : null, null);
     }
 
     /** For donors browsing open requests: no phone numbers. */

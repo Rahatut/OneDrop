@@ -1,8 +1,9 @@
-package com.LesMiserables.OneDrop.common;
+package com.LesMiserables.OneDrop.common.error;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -30,6 +31,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<Object> handleDataIntegrity(DataIntegrityViolationException ex) {
         log.warn("Data integrity violation", ex);
         return body(HttpStatus.CONFLICT, "That record conflicts with an existing one");
+    }
+
+    // Two people changed the same rows at once; the database let only one through.
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<Object> handleLock(PessimisticLockingFailureException ex) {
+        log.warn("Lock failure", ex);
+        return body(HttpStatus.CONFLICT, "Someone else just changed this. Please try again.");
     }
 
     // Internal details go to the log, never to the client.

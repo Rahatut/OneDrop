@@ -37,5 +37,5 @@ services:
           property: password
       - key: JWT_SECRET
         generateValue: true
-      - key: TZ               # request deadlines and donation dates use this time zone
+      - key: APP_TIME_ZONE    # request deadlines and donation dates use this time zone
         value: Asia/Dhaka

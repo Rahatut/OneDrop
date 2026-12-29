@@ -1,7 +1,7 @@
 package com.LesMiserables.OneDrop.match;
 
-import com.LesMiserables.OneDrop.donor.DonorSummary;
-import com.LesMiserables.OneDrop.request.RequestResponse;
+import com.LesMiserables.OneDrop.donor.dto.DonorSummary;
+import com.LesMiserables.OneDrop.request.dto.RequestResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,14 +20,14 @@ public class MatchController {
         this.service = service;
     }
 
-    /** The signed-in user's matched and fulfilled requests. */
+    /** Every request the signed-in user has been matched on, including closed ones. */
     @GetMapping
     public List<RequestResponse> mine(Authentication auth) {
         boolean asDonor = auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_DONOR"));
         return service.matches(auth.getName(), asDonor);
     }
 
-    /** Eligible, compatible donors for one of the signed-in recipient's requests. */
+    /** Donors who could accept one of the signed-in recipient's requests today. */
     @GetMapping("/request/{requestId}")
     public List<DonorSummary> compatibleDonors(Authentication auth, @PathVariable Long requestId) {
         return service.compatibleDonors(auth.getName(), requestId);
