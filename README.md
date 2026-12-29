@@ -5,14 +5,6 @@ compatible donors find and accept them, and both sides track the result.
 
 Spring Boot 3.5 (Java 21), PostgreSQL, JWT login, and a static HTML/JavaScript frontend served by the same app.
 
-## Deploy to Render
-
-1. Push this project to a GitHub repository, with `pom.xml`, `Dockerfile` and `render.yaml` at the top level.
-2. In the Render dashboard choose **New > Blueprint** and pick the repository.
-3. Apply it. Render creates the database, builds the Docker image, sets all environment variables
-   (including a random `JWT_SECRET`) and starts the app.
-4. Open the service URL. `/actuator/health` should report `{"status":"UP"}`.
-
 Limits of Render's free plans (see https://render.com/docs/free):
 
 - The web service sleeps after 15 minutes without traffic, so the next visit takes about a minute.
