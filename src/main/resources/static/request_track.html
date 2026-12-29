@@ -3,40 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneDrop | Request Tracking</title>
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Open requests</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
 <body>
 <div class="layout">
     <main class="main-content">
-        <header class="topbar"><h1>Track Your Requests</h1><a class="btn" href="requests.html">New request</a></header>
-        <section class="panel">
-            <h2>Open requests</h2>
-            <table>
-                <thead><tr><th>Needed by</th><th>Patient</th><th>Blood type</th><th>Hospital</th><th>Status</th><th>Donor</th><th>Actions</th></tr></thead>
-                <tbody id="rows"></tbody>
-            </table>
-        </section>
+        <header class="topbar"><h1>Open requests</h1><a class="btn" href="requests.html">Request blood</a></header>
+        <section class="cards" id="open"></section>
     </main>
 </div>
 <script>
-    const load = async () => (await api('/requests/mine')).filter(r => r.status === 'PENDING' || r.status === 'MATCHED');
-    const refresh = () => fillTable(document.getElementById('rows'), 7, load, 'No open requests', r => html`
-        <tr><td>${formatDate(r.requiredBy)}</td><td>${r.patientName}</td><td>${r.bloodType}</td><td>${r.hospital}</td>
-            <td>${badge(r.status)}</td>
-            <td>${r.donorName ? `${r.donorName} (${r.donorPhone})` : '-'}</td>
-            <td>${r.status === 'MATCHED' ? html`<button class="btn" data-complete="${r.id}">Mark fulfilled</button> ` : ''}
-                <button class="btn secondary" data-cancel="${r.id}">Cancel</button></td></tr>`);
-
-    if (setupPage('RECIPIENT')) {
-        document.getElementById('rows').addEventListener('click', e => {
-            const { complete, cancel } = e.target.dataset;
-            if (complete) runAction(e.target, `/requests/${complete}/complete`, 'PUT', refresh, 'Has the donation taken place?');
-            if (cancel) runAction(e.target, `/requests/${cancel}/cancel`, 'PUT', refresh, 'Cancel this request?');
-        });
-        refresh();
-    }
+    if (setupPage('RECIPIENT')) setupOpenRequests(document.getElementById('open'));
 </script>
 </body>
 </html>

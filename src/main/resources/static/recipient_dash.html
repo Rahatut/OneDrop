@@ -3,42 +3,37 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneDrop | Recipient Dashboard</title>
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Home</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
 <body>
 <div class="layout">
     <main class="main-content">
-        <header class="topbar"><h1>Recipient Dashboard</h1></header>
-        <section class="stats">
-            <div class="stat">Your requests <span id="total">-</span></div>
-            <div class="stat">Completed requests <span id="completed">-</span></div>
-            <div class="stat">Matched donors <span id="matched">-</span></div>
+        <header class="topbar"><h1 id="greeting">Welcome</h1><a class="btn" href="requests.html">Request blood</a></header>
+        <section class="panel counts" aria-label="Summary">
+            <div><strong id="total">-</strong><span>Requests made</span></div>
+            <div><strong id="matched">-</strong><span>Donor found</span></div>
+            <div><strong id="completed">-</strong><span>Donated</span></div>
         </section>
-        <section class="panel">
-            <h2>Latest requests</h2>
-            <table>
-                <thead><tr><th>Needed by</th><th>Blood type</th><th>Status</th><th>Hospital</th></tr></thead>
-                <tbody id="rows"></tbody>
-            </table>
-        </section>
+        <h2 class="section-title">Open requests</h2>
+        <section class="cards" id="open"></section>
     </main>
 </div>
 <script>
-    async function load() {
-        const count = status => all.filter(r => r.status === status).length;
-        let all = [];
-        await fillTable(document.getElementById('rows'), 4,
-            async () => (all = await api('/requests/mine')).slice(0, 5),
-            'No requests yet',
-            r => html`<tr><td>${formatDate(r.requiredBy)}</td><td>${r.bloodType}</td><td>${badge(r.status)}</td><td>${r.hospital}</td></tr>`);
-        document.getElementById('total').textContent = all.length;
-        document.getElementById('completed').textContent = count('FULFILLED');
-        document.getElementById('matched').textContent = count('MATCHED');
+    if (setupPage('RECIPIENT')) {
+        const count = (all, status) => all.filter(r => r.status === status).length;
+        setupOpenRequests(document.getElementById('open'), all => {
+            document.getElementById('total').textContent = all.length;
+            document.getElementById('matched').textContent = count(all, 'MATCHED');
+            document.getElementById('completed').textContent = count(all, 'FULFILLED');
+        });
+        api('/users/me')
+            .then(me => document.getElementById('greeting').textContent = `Hello, ${me.fullName.split(' ')[0]}`)
+            .catch(() => { /* the heading keeps its default */ });
     }
-
-    if (setupPage('RECIPIENT')) load();
 </script>
 </body>
 </html>

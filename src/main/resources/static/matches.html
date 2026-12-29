@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#470914">
     <title>OneDrop | Matches</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
@@ -11,10 +13,9 @@
 <div class="layout">
     <main class="main-content">
         <header class="topbar"><h1>Matches</h1></header>
-        <section class="panel">
-            <h2>Your donor-recipient matches</h2>
+        <section class="panel table-panel">
             <table>
-                <thead><tr><th>Donor</th><th>Recipient</th><th>Blood type</th><th>Needed by</th><th>Hospital</th><th>Phone</th><th>Status</th></tr></thead>
+                <thead><tr><th>Donor</th><th>Recipient</th><th>Blood group</th><th>Needed by</th><th>Hospital</th><th>Phone</th><th>Status</th></tr></thead>
                 <tbody id="rows"></tbody>
             </table>
         </section>
@@ -23,9 +24,11 @@
 <script>
     const role = setupPage('DONOR', 'RECIPIENT');
     if (role) {
-        fillTable(document.getElementById('rows'), 7, () => api('/matches'), 'No matches yet', r => html`
-            <tr><td>${r.donorName}</td><td>${r.recipientName}</td><td>${r.bloodType}</td><td>${formatDate(r.requiredBy)}</td>
-                <td>${r.hospital}</td><td>${role === 'DONOR' ? r.contactNumber : r.donorPhone}</td><td>${badge(r.status)}</td></tr>`);
+        fillTable(document.getElementById('rows'), 7, () => api('/matches'), 'No matches yet.', r => {
+            const phone = role === 'DONOR' ? r.contactNumber : r.donorPhone;
+            return html`<tr><td>${r.donorName}</td><td>${r.recipientName}</td><td><span class="type-tag">${r.bloodType}</span></td>
+                <td>${formatDate(r.requiredBy)}</td><td>${r.hospital}</td><td><a href="tel:${phone}">${phone}</a></td><td>${badge(r.status)}</td></tr>`;
+        });
     }
 </script>
 </body>

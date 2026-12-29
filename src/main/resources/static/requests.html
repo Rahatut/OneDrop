@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="theme-color" content="#470914">
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneDrop | Create Request</title>
     <link rel="stylesheet" href="assets/css/app.css">
@@ -11,33 +13,34 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <div class="layout">
     <main class="main-content">
-        <header class="topbar"><h1>Create Blood Request</h1></header>
-        <section class="panel form-panel">
-            <form id="form">
-                <div class="field"><label for="patientName">Patient name</label><input id="patientName" required></div>
-                <div class="field"><label for="bloodType">Blood group</label>
-                    <select id="bloodType" required><option value="" disabled selected>Select blood group</option></select></div>
+        <header class="topbar"><div><h1>Request blood</h1><p>Compatible donors will see this as soon as you post it.</p></div></header>
+        <form id="form" class="panel form-panel">
+            <h2>Patient</h2>
+            <div class="field"><label for="patientName">Patient name</label><input id="patientName" required></div>
+            <fieldset class="field"><legend>Blood group needed</legend><div class="choices blood" id="bloodChoices"></div></fieldset>
+            <fieldset class="field"><legend>How urgent is it?</legend><div class="choices">
+                <label class="choice"><input type="radio" name="urgency" value="CRITICAL" required><span>Critical<small>Today or tomorrow</small></span></label>
+                <label class="choice"><input type="radio" name="urgency" value="HIGH"><span>High<small>Within 3 days</small></span></label>
+                <label class="choice"><input type="radio" name="urgency" value="MEDIUM"><span>Medium<small>Within a week</small></span></label>
+                <label class="choice"><input type="radio" name="urgency" value="LOW"><span>Low<small>Can wait longer</small></span></label>
+            </div></fieldset>
+            <div class="pair">
+                <div class="field"><label for="date">Needed by</label><input type="date" id="date" required></div>
+                <div class="field"><label for="contactNumber">Contact number</label><input type="tel" id="contactNumber" placeholder="01XXXXXXXXX" required></div>
+            </div>
+            <h2>Hospital</h2>
+            <div class="pair">
+                <div class="field"><label for="hospital">Hospital name</label><input id="hospital" required></div>
                 <div class="field"><label for="city">City</label><input id="city" required></div>
-                <div class="field"><label for="hospital">Hospital</label><input id="hospital" required></div>
-                <div class="field">
-                    <label>Hospital location</label>
-                    <div id="map" class="map"></div>
-                    <p class="hint" id="locationText">Click the map or drag the marker to the hospital.</p>
-                </div>
-                <div class="field"><label for="date">Required date</label><input type="date" id="date" required></div>
-                <div class="field"><label for="urgency">Urgency</label>
-                    <select id="urgency" required>
-                        <option value="" disabled selected>Select urgency level</option>
-                        <option value="LOW">Low - can wait 1-2 weeks</option>
-                        <option value="MEDIUM">Medium - needed within a week</option>
-                        <option value="HIGH">High - needed within 3 days</option>
-                        <option value="CRITICAL">Critical - needed today or tomorrow</option>
-                    </select></div>
-                <div class="field"><label for="contactNumber">Contact number</label><input type="tel" id="contactNumber" placeholder="+8801XXXXXXXXX" required></div>
-                <button type="submit" class="btn">Submit request</button>
-                <div class="message" id="message"></div>
-            </form>
-        </section>
+            </div>
+            <div class="field">
+                <label>Location on the map</label>
+                <div id="map" class="map"></div>
+                <p class="hint" id="locationText">Click the map or drag the marker to the hospital.</p>
+            </div>
+            <button type="submit" class="btn wide">Post request</button>
+            <div class="message" id="message" role="status"></div>
+        </form>
     </main>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -75,32 +78,34 @@
     }
 
     if (setupPage('RECIPIENT')) {
-        BLOOD_TYPES.forEach(type => $('bloodType').add(new Option(type, type)));
+        $('bloodChoices').innerHTML = BLOOD_TYPES.map(t => html`
+            <label class="choice"><input type="radio" name="bloodType" value="${t}" required><span>${t}</span></label>`.text).join('');
         $('date').min = new Date().toLocaleDateString('en-CA');
         setupMap();
 
         $('form').addEventListener('submit', async e => {
             e.preventDefault();
+            const urgency = e.target.elements.urgency.value;
             if (!position) return showMessage('Please mark the hospital on the map', true);
 
             const days = Math.round((toDate($('date').value) - new Date().setHours(0, 0, 0, 0)) / 86400000);
             if (days < 0) return showMessage('The required date cannot be in the past', true);
-            if (days > MAX_DAYS[$('urgency').value]) {
-                return showMessage(`That date is too far off for ${titleCase($('urgency').value)} urgency`, true);
+            if (days > MAX_DAYS[urgency]) {
+                return showMessage(`That date is too far off for ${titleCase(urgency)} urgency`, true);
             }
 
-            const button = e.target.querySelector('button');
+            const button = e.target.querySelector('button[type=submit]');
             button.disabled = true;
             try {
                 await api('/requests', {
                     method: 'POST',
                     body: {
                         patientName: $('patientName').value.trim(),
-                        bloodType: $('bloodType').value,
+                        bloodType: e.target.elements.bloodType.value,
                         hospital: $('hospital').value.trim(),
                         city: $('city').value.trim(),
                         contactNumber: $('contactNumber').value.trim(),
-                        urgency: $('urgency').value,
+                        urgency,
                         latitude: position.lat,
                         longitude: position.lng,
                         requiredBy: `${$('date').value}T23:59:59`

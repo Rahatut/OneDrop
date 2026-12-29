@@ -3,41 +3,76 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneDrop | Home</title>
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Give blood, find blood</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
-<body>
-<header class="navbar">
-    <div class="logo">One<span>Drop</span></div>
+<body class="home">
+<header class="wrap navbar">
+    <a class="brand" href="index.html"><img src="assets/favicon.svg" alt="">OneDrop</a>
     <nav id="nav"></nav>
 </header>
-<section class="hero">
-    <h1>Connecting Blood Donors and Recipients</h1>
-    <p>Find donors, manage requests, and save lives.</p>
-    <a href="register.html" class="btn" id="start">Get Started</a>
-</section>
-<section class="info">
-    <div class="card"><h3>Donors</h3><p>Join our community of blood donors and help save lives by contributing to those in need.</p></div>
-    <div class="card"><h3>Recipients</h3><p>Easily find compatible blood donors and manage requests efficiently to get the help you need.</p></div>
-</section>
-<section class="impact">
-    <h2>Our Impact</h2>
-    <div><h3>1,250+</h3><p>People helped</p></div>
-    <div><h3>850+</h3><p>Donations completed</p></div>
-    <div><h3>500+</h3><p>Active donors</p></div>
-</section>
-<footer><p>&copy; 2026 OneDrop. All rights reserved.</p></footer>
+<main>
+    <section class="wrap hero">
+        <div>
+            <h1>Someone near you needs blood.</h1>
+            <p>Post a request or answer one. OneDrop connects patients with donors whose blood group is compatible.</p>
+            <div class="actions" id="start">
+                <a class="btn" href="register.html?role=RECIPIENT">Request blood</a>
+                <a class="btn quiet" href="register.html?role=DONOR">Register to donate</a>
+            </div>
+        </div>
+        <div class="checker">
+            <h2>Check your blood group</h2>
+            <div class="type-grid" id="picker" role="group" aria-label="Your blood group"></div>
+            <div aria-live="polite">
+                <h3>You can give to</h3>
+                <ul class="type-grid" id="give"></ul>
+                <h3>You can receive from</h3>
+                <ul class="type-grid" id="receive"></ul>
+            </div>
+            <small>For red blood cells. A hospital always cross-matches before a transfusion.</small>
+        </div>
+    </section>
+    <section class="how">
+        <div class="wrap">
+            <h2>How a donation happens</h2>
+            <ol>
+                <li><h3>A patient's side posts</h3><p>Blood group, hospital, location on the map and the date it is needed.</p></li>
+                <li><h3>A donor accepts</h3><p>Only compatible donors see the request. Phone numbers are shared once one accepts.</p></li>
+                <li><h3>Blood is given</h3><p>The request is marked as donated, and the donor rests 90 days before the next one.</p></li>
+            </ol>
+        </div>
+    </section>
+</main>
+<footer class="wrap">&copy; 2026 OneDrop</footer>
 <script>
     const nav = document.getElementById('nav');
     if (Session.role) {
-        nav.innerHTML = '<a class="btn" id="dash">Dashboard</a><a href="#" class="btn" id="logout">Logout</a>';
+        nav.innerHTML = '<a class="btn" id="dash">My account</a><button class="btn quiet" id="logout">Log out</button>';
         document.getElementById('dash').href = Session.home();
-        document.getElementById('start').href = Session.home();
-        document.getElementById('logout').addEventListener('click', e => { e.preventDefault(); Session.logout(); });
+        document.getElementById('logout').addEventListener('click', () => Session.logout());
+        document.getElementById('start').innerHTML = html`<a class="btn" href="${Session.home()}">Go to my account</a>`.text;
     } else {
-        nav.innerHTML = '<a href="login.html" class="btn">Login</a><a href="register.html" class="btn">Register</a>';
+        nav.innerHTML = '<a class="btn quiet" href="login.html">Log in</a><a class="btn" href="register.html">Register</a>';
     }
+
+    const picker = document.getElementById('picker');
+    const order = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
+    picker.innerHTML = order.map(t => html`<button type="button" aria-pressed="false">${t}</button>`.text).join('');
+
+    function show(mine) {
+        picker.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.textContent === mine));
+        const list = fits => order.map(t => fits(t)
+            ? html`<li class="yes">${t}</li>`.text
+            : html`<li aria-hidden="true">${t}</li>`.text).join('');
+        document.getElementById('give').innerHTML = list(t => canDonate(mine, t));
+        document.getElementById('receive').innerHTML = list(t => canDonate(t, mine));
+    }
+    picker.addEventListener('click', e => e.target.tagName === 'BUTTON' && show(e.target.textContent));
+    show('O+');
 </script>
 </body>
 </html>

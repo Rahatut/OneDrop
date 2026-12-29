@@ -81,30 +81,49 @@ async function api(path, { method = 'GET', body } = {}) {
 const toDate = value => new Date(value.length === 10 ? `${value}T00:00` : value);
 const formatDate = value => value ? toDate(value).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '-';
 const titleCase = value => value ? value.charAt(0) + value.slice(1).toLowerCase() : '-';
-const badge = status => html`<span class="badge ${status.toLowerCase()}">${titleCase(status)}</span>`;
+const STATUS_NAMES = { PENDING: 'Waiting', MATCHED: 'Donor found', FULFILLED: 'Donated', CANCELLED: 'Cancelled', EXPIRED: 'Expired' };
+const badge = status => html`<span class="badge ${status.toLowerCase()}">${STATUS_NAMES[status] || status}</span>`;
+
+// ----- blood groups -----
+
+/** Red cell rule: a donor may not carry an antigen (A, B or Rh) that the recipient lacks. */
+function canDonate(from, to) {
+    return ['A', 'B', '+'].every(antigen => !from.includes(antigen) || to.includes(antigen));
+}
+
+/** "Needed today", "Needed in 3 days" and so on. */
+function dueText(requiredBy) {
+    const days = Math.round((toDate(requiredBy.slice(0, 10)) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+    if (days < 0) return `Was needed ${formatDate(requiredBy)}`;
+    if (days === 0) return 'Needed today';
+    if (days === 1) return 'Needed tomorrow';
+    return days <= 14 ? `Needed in ${days} days` : `Needed by ${formatDate(requiredBy)}`;
+}
 
 // ----- page shell -----
 
 const NAV = {
     DONOR: [
-        ['donor_dash.html', 'Dashboard'],
+        ['donor_dash.html', 'Home'],
         ['request_page.html', 'Find requests'],
-        ['track_donations.html', 'Track donations'],
-        ['donation_calendar.html', 'Donation calendar'],
+        ['track_donations.html', 'My donations'],
+        ['donation_calendar.html', 'Calendar'],
         ['matches.html', 'Matches'],
         ['recipients.html', 'Recipients'],
         ['profile_page.html', 'Profile']
     ],
     RECIPIENT: [
-        ['recipient_dash.html', 'Dashboard'],
-        ['requests.html', 'Create request'],
-        ['request_track.html', 'Request update'],
-        ['request_hist.html', 'Request history'],
+        ['recipient_dash.html', 'Home'],
+        ['requests.html', 'Request blood'],
+        ['request_track.html', 'Open requests'],
+        ['request_hist.html', 'History'],
         ['matches.html', 'Matches'],
         ['donors.html', 'Donors'],
         ['profile_page.html', 'Profile']
     ]
 };
+
+const BRAND = html`<a class="brand" href="index.html"><img src="assets/favicon.svg" alt="">OneDrop</a>`;
 
 /** Guards a signed-in page and draws its sidebar. Returns the role, or null after redirecting. */
 function setupPage(...allowed) {
@@ -117,14 +136,17 @@ function setupPage(...allowed) {
     const sidebar = document.createElement('aside');
     sidebar.className = 'sidebar';
     sidebar.innerHTML = html`
-        <h2>OneDrop</h2>
-        ${NAV[role].map(([href, label]) => html`<a href="${href}" class="${href === current ? 'active' : ''}">${label}</a>`)}
-        <a href="#" id="logout">Logout</a>`.text;
-    sidebar.querySelector('#logout').addEventListener('click', e => {
-        e.preventDefault();
-        Session.logout();
-    });
+        ${BRAND}
+        <nav aria-label="Main">${NAV[role].map(([href, label]) =>
+            html`<a href="${href}" class="${href === current ? 'active' : ''}">${label}</a>`)}</nav>
+        <button type="button" class="logout">Log out</button>`.text;
+    sidebar.querySelector('.logout').addEventListener('click', () => Session.logout());
     document.querySelector('.layout').prepend(sidebar);
+
+    // Keep the current page visible in the scrolling menu on phones.
+    const nav = sidebar.querySelector('nav');
+    const active = nav.querySelector('.active');
+    if (active) nav.scrollLeft = active.offsetLeft - nav.offsetLeft - 40;
     return role;
 }
 
@@ -135,6 +157,12 @@ async function fillTable(tbody, columns, load, emptyText, row) {
     try {
         const items = await load();
         tbody.innerHTML = items.length ? items.map(item => row(item).text).join('') : note(emptyText);
+        // Column names are repeated on each cell for the stacked phone layout.
+        const headings = [...tbody.closest('table').querySelectorAll('th')].map(th => th.textContent);
+        if (items.length) {
+            tbody.querySelectorAll('tr').forEach(tr =>
+                [...tr.cells].forEach((cell, i) => cell.dataset.label = headings[i]));
+        }
         return items;
     } catch (error) {
         tbody.innerHTML = note(error.message);
@@ -148,29 +176,116 @@ function showMessage(text, isError = false) {
     element.classList.toggle('error', isError);
 }
 
-/** A card for an open request, as donors see it. */
-function requestCard(request, canAccept) {
-    return html`
-        <div class="card">
-            <h3>${request.hospital || 'Unknown hospital'}</h3>
-            <p><strong>Patient:</strong> ${request.patientName}</p>
-            <p><strong>Blood type:</strong> ${request.bloodType}</p>
-            <p><strong>City:</strong> ${request.city || '-'}</p>
-            <p><strong>Needed by:</strong> ${formatDate(request.requiredBy)}</p>
-            <p><strong>Urgency:</strong> ${titleCase(request.urgency)}</p>
-            ${request.distanceKm == null ? '' : html`<p><strong>Distance:</strong> ${request.distanceKm.toFixed(1)} km</p>`}
-            ${canAccept ? html`<button class="btn" data-accept="${request.id}">Accept request</button>` : ''}
-        </div>`;
+// ----- request tickets -----
+
+function ticketLabel(type, note, style = '') {
+    return html`<div class="ticket-label ${style}"><strong>${type}</strong>${note ? html`<span>${note}</span>` : ''}</div>`;
 }
 
-/** Runs an action from a button, then refreshes. Errors are shown to the user. */
-async function runAction(button, path, method, refresh, confirmText) {
-    if (confirmText && !confirm(confirmText)) return;
+/** An open request, as donors see it. */
+function requestCard(request, canAccept) {
+    const urgency = request.urgency;
+    return html`
+        <article class="ticket">
+            ${ticketLabel(request.bloodType, urgency && titleCase(urgency), (urgency || '').toLowerCase())}
+            <div class="ticket-body">
+                <h3>${request.hospital || 'Unknown hospital'}</h3>
+                <p class="due">${dueText(request.requiredBy)}</p>
+                <p class="muted">${request.city || '-'}${request.distanceKm == null ? '' : `, ${request.distanceKm.toFixed(1)} km away`}</p>
+                <p>Patient: ${request.patientName}</p>
+                ${canAccept ? html`<button class="btn small" data-accept="${request.id}">Accept request</button>` : ''}
+            </div>
+        </article>`;
+}
+
+/** One of the recipient's own open requests, with its progress and actions. */
+function ownRequestCard(r) {
+    const matched = r.status === 'MATCHED';
+    return html`
+        <article class="ticket">
+            ${ticketLabel(r.bloodType, r.urgency && titleCase(r.urgency), (r.urgency || '').toLowerCase())}
+            <div class="ticket-body">
+                <h3>${r.hospital}</h3>
+                <p class="due">${dueText(r.requiredBy)}</p>
+                <p>Patient: ${r.patientName}</p>
+                <ol class="steps" aria-label="Progress">
+                    <li class="done">Posted</li>
+                    <li class="${matched ? 'done' : ''}">Donor found</li>
+                    <li>Donated</li>
+                </ol>
+                ${matched
+                    ? html`<p><strong>${r.donorName}</strong> is donating. Call <a href="tel:${r.donorPhone}">${r.donorPhone}</a></p>`
+                    : html`<p class="muted">Waiting for a compatible donor to accept.</p>`}
+                <div class="actions">
+                    ${matched ? html`<button class="btn small" data-complete="${r.id}">Mark as donated</button>` : ''}
+                    <button class="btn small quiet" data-cancel="${r.id}">Cancel request</button>
+                </div>
+            </div>
+        </article>`;
+}
+
+/** Draws the recipient's open requests into a .cards box and wires up their buttons. */
+function setupOpenRequests(box, onLoad = () => {}) {
+    async function refresh() {
+        try {
+            const all = await api('/requests/mine');
+            const open = all.filter(r => r.status === 'PENDING' || r.status === 'MATCHED');
+            box.innerHTML = open.length
+                ? open.map(r => ownRequestCard(r).text).join('')
+                : '<div class="empty">You have no open requests.<br><a class="btn" href="requests.html">Request blood</a></div>';
+            onLoad(all);
+        } catch (error) {
+            box.innerHTML = html`<p class="empty">${error.message}</p>`.text;
+        }
+    }
+    box.addEventListener('click', e => {
+        const { complete, cancel } = e.target.dataset;
+        if (complete) runAction(e.target, `/requests/${complete}/complete`, 'PUT', refresh, 'Has the donation taken place?', 'Marked as donated');
+        if (cancel) runAction(e.target, `/requests/${cancel}/cancel`, 'PUT', refresh, 'Cancel this request?', 'Request cancelled');
+    });
+    refresh();
+}
+
+// ----- dialogs and actions -----
+
+function toast(text, isError = false) {
+    document.querySelector('.toast')?.remove();
+    const element = document.createElement('div');
+    element.className = isError ? 'toast error' : 'toast';
+    element.setAttribute('role', 'status');
+    element.textContent = text;
+    document.body.append(element);
+    setTimeout(() => element.remove(), 4000);
+}
+
+function ask(question, confirmLabel) {
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = html`
+        <form method="dialog">
+            <h2>${question}</h2>
+            <div class="actions">
+                <button class="btn quiet" value="no">Go back</button>
+                <button class="btn" value="yes">${confirmLabel}</button>
+            </div>
+        </form>`.text;
+    document.body.append(dialog);
+    dialog.showModal();
+    return new Promise(resolve => dialog.addEventListener('close', () => {
+        resolve(dialog.returnValue === 'yes');
+        dialog.remove();
+    }));
+}
+
+/** Runs an action from a button after confirming it, then refreshes. */
+async function runAction(button, path, method, refresh, question, done) {
+    const label = button.textContent.trim();
+    if (question && !await ask(question, label)) return;
     button.disabled = true;
     try {
         await api(path, { method });
+        if (done) toast(done);
     } catch (error) {
-        alert(error.message);
+        toast(error.message, true);
     }
     await refresh();
 }

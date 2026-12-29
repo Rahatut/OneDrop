@@ -3,28 +3,55 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneDrop | Donor Dashboard</title>
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Home</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
 <body>
 <div class="layout">
     <main class="main-content">
-        <header class="topbar"><h1>Donor Dashboard</h1></header>
-        <section class="stats">
-            <div class="stat">Your donations <span id="total">-</span></div>
-            <div class="stat">Upcoming donations <span id="upcomingCount">-</span></div>
+        <header class="topbar"><h1 id="greeting">Welcome</h1></header>
+        <section class="panel readiness" aria-label="Your donation status">
+            <svg class="drop" viewBox="0 0 100 124" aria-hidden="true">
+                <defs><clipPath id="dropShape"><path d="M50 4C50 4 8 55 8 78a42 42 0 0 0 84 0C92 55 50 4 50 4Z"/></clipPath></defs>
+                <g clip-path="url(#dropShape)">
+                    <rect class="shell" x="0" y="0" width="100" height="124"/>
+                    <rect class="fill" id="level" x="0" y="120" width="100" height="0"/>
+                </g>
+            </svg>
+            <div class="readiness-text">
+                <h2 id="headline">Checking...</h2>
+                <p class="muted" id="subline"></p>
+            </div>
+            <div class="counts">
+                <div><strong id="group">-</strong><span>Blood group</span></div>
+                <div><strong id="total">-</strong><span>Donations</span></div>
+                <div><strong id="upcomingCount">-</strong><span>Upcoming</span></div>
+            </div>
         </section>
-        <div class="notice hidden" id="notice"></div>
-        <section id="upcoming" class="cards"></section>
-        <h2>Available requests</h2><br>
+        <section id="upcoming"></section>
+        <h2 class="section-title">Requests you can help with</h2>
+        <p class="muted hidden" id="busy" style="margin:-6px 0 14px">You can accept another after this donation is done or you withdraw.</p>
         <section id="available" class="cards"></section>
     </main>
 </div>
 <script>
-    const upcomingBox = document.getElementById('upcoming');
-    const availableBox = document.getElementById('available');
-    const notice = document.getElementById('notice');
+    const $ = id => document.getElementById(id);
+
+    function showReadiness(me) {
+        const daysLeft = Math.max(0, Math.ceil((toDate(me.nextEligibleDate) - new Date().setHours(0, 0, 0, 0)) / 86400000));
+        const level = me.eligibleToDonate ? 1 : Math.max(0.04, 1 - daysLeft / 91);
+        $('level').setAttribute('y', 120 - 116 * level);
+        $('level').setAttribute('height', 116 * level + 4);
+        $('headline').textContent = me.eligibleToDonate ? 'You can donate today' : `${daysLeft} days until you can donate`;
+        $('subline').textContent = me.eligibleToDonate
+            ? (me.lastDonationDate ? `Your last donation was ${formatDate(me.lastDonationDate)}.` : 'No donation recorded yet.')
+            : `Rest until ${formatDate(me.nextEligibleDate)}. The drop fills as you recover.`;
+        $('group').textContent = me.bloodType;
+        $('greeting').textContent = `Hello, ${me.fullName.split(' ')[0]}`;
+    }
 
     async function refresh() {
         try {
@@ -32,36 +59,38 @@
                 api('/users/me'), api('/requests/donor/upcoming'),
                 api('/requests/donor/history'), api('/requests/available')
             ]);
-            document.getElementById('total').textContent = history.length;
-            document.getElementById('upcomingCount').textContent = upcoming.length;
+            showReadiness(me);
+            $('total').textContent = history.length;
+            $('upcomingCount').textContent = upcoming.length;
 
-            upcomingBox.innerHTML = upcoming.map(r => html`
-                <div class="card">
-                    <h3>Your upcoming donation</h3>
-                    <p><strong>Hospital:</strong> ${r.hospital}, ${r.city}</p>
-                    <p><strong>Needed by:</strong> ${formatDate(r.requiredBy)}</p>
-                    <p><strong>Patient:</strong> ${r.patientName} (${r.bloodType})</p>
-                    <p><strong>Contact:</strong> ${r.contactNumber}</p>
-                    <button class="btn secondary" data-withdraw="${r.id}">Withdraw</button>
-                </div>`.text).join('');
+            $('upcoming').innerHTML = upcoming.map(r => html`
+                <h2 class="section-title">Your upcoming donation</h2>
+                <article class="ticket">
+                    ${ticketLabel(r.bloodType, r.urgency && titleCase(r.urgency), (r.urgency || '').toLowerCase())}
+                    <div class="ticket-body">
+                        <h3>${r.hospital}, ${r.city}</h3>
+                        <p class="due">${dueText(r.requiredBy)}</p>
+                        <p>Patient: ${r.patientName}</p>
+                        <p>Call <a href="tel:${r.contactNumber}">${r.contactNumber}</a> to arrange a time.</p>
+                        <button class="btn small quiet" data-withdraw="${r.id}">Withdraw</button>
+                    </div>
+                </article>`.text).join('');
 
-            notice.classList.toggle('hidden', me.eligibleToDonate);
-            notice.textContent = `You can donate again from ${formatDate(me.nextEligibleDate)}.`;
-
+            $('busy').classList.toggle('hidden', upcoming.length === 0);
             const canAccept = me.eligibleToDonate && upcoming.length === 0;
-            availableBox.innerHTML = available.length
+            $('available').innerHTML = available.length
                 ? available.map(r => requestCard(r, canAccept).text).join('')
-                : '<p class="empty">No open requests match your blood type right now.</p>';
+                : '<p class="empty">No open requests match your blood group right now. New ones appear here.</p>';
         } catch (error) {
-            availableBox.innerHTML = html`<p class="empty">${error.message}</p>`.text;
+            $('available').innerHTML = html`<p class="empty">${error.message}</p>`.text;
         }
     }
 
     if (setupPage('DONOR')) {
         document.querySelector('.main-content').addEventListener('click', e => {
             const { accept, withdraw } = e.target.dataset;
-            if (accept) runAction(e.target, `/requests/${accept}/accept`, 'PUT', refresh, 'Accept this request?');
-            if (withdraw) runAction(e.target, `/requests/${withdraw}/reject`, 'PUT', refresh, 'Withdraw from this donation?');
+            if (accept) runAction(e.target, `/requests/${accept}/accept`, 'PUT', refresh, 'Accept this request?', 'Request accepted');
+            if (withdraw) runAction(e.target, `/requests/${withdraw}/reject`, 'PUT', refresh, 'Withdraw from this donation?', 'You have withdrawn');
         });
         refresh();
     }

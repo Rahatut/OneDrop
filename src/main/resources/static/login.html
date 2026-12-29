@@ -3,38 +3,54 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneDrop | Login</title>
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Log in</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
-<body class="auth-page">
-<div class="panel auth-box">
-    <h2>Login</h2>
-    <form id="form">
-        <input type="email" id="email" placeholder="Email" autocomplete="email" required>
-        <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
-        <select id="role" required>
-            <option value="" disabled selected>Select role</option>
-            <option value="DONOR">Donor</option>
-            <option value="RECIPIENT">Recipient</option>
-        </select>
-        <button type="submit" class="btn">Login</button>
-    </form>
-    <p>Don't have an account? <a href="register.html">Register</a></p>
-    <div class="message" id="message"></div>
-</div>
+<body class="auth">
+<aside class="auth-side">
+    <a class="brand" href="index.html"><img src="assets/favicon.svg" alt="">OneDrop</a>
+    <p class="big">One donation can change someone's week.</p>
+    <small>Compatible donors and patients, matched by blood group.</small>
+</aside>
+<main class="auth-main">
+    <div class="auth-form">
+        <h1>Log in</h1>
+        <form id="form">
+            <fieldset class="field">
+                <legend>I am here to</legend>
+                <div class="choices">
+                    <label class="choice"><input type="radio" name="role" value="DONOR" required><span>Donate blood</span></label>
+                    <label class="choice"><input type="radio" name="role" value="RECIPIENT"><span>Request blood</span></label>
+                </div>
+            </fieldset>
+            <div class="field"><label for="email">Email</label><input type="email" id="email" autocomplete="email" required></div>
+            <div class="field"><label for="password">Password</label><input type="password" id="password" autocomplete="current-password" required></div>
+            <button type="submit" class="btn wide">Log in</button>
+            <div class="message" id="message" role="status"></div>
+        </form>
+        <p>New to OneDrop? <a href="register.html">Create an account</a></p>
+    </div>
+</main>
 <script>
     if (Session.role) location.replace(Session.home());
 
-    document.getElementById('form').addEventListener('submit', async e => {
+    const form = document.getElementById('form');
+    form.addEventListener('submit', async e => {
         e.preventDefault();
-        const button = e.target.querySelector('button');
+        const button = form.querySelector('button[type=submit]');
         button.disabled = true;
         showMessage('');
         try {
             const { token } = await api('/auth/login', {
                 method: 'POST',
-                body: { email: email.value.trim(), password: password.value, role: role.value }
+                body: {
+                    email: document.getElementById('email').value.trim(),
+                    password: document.getElementById('password').value,
+                    role: form.elements.role.value
+                }
             });
             Session.start(token);
             location.href = Session.home();

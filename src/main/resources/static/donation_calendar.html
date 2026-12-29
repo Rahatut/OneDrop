@@ -3,52 +3,70 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OneDrop | Donation Calendar</title>
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Calendar</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="assets/css/app.css">
     <script src="assets/js/app.js"></script>
 </head>
 <body>
 <div class="layout">
     <main class="main-content">
-        <header class="topbar"><h1>Donation Calendar</h1></header>
-        <div class="notice" id="eligibility">Checking eligibility...</div>
-        <section class="panel">
-            <h2 id="month"></h2>
+        <header class="topbar"><div><h1>Donation calendar</h1><p id="eligibility">Checking eligibility...</p></div></header>
+        <section class="panel form-panel">
+            <div class="calendar-head">
+                <button class="btn small quiet" id="prev">Previous</button>
+                <h2 id="month"></h2>
+                <button class="btn small quiet" id="next">Next</button>
+            </div>
             <div class="calendar" id="calendar"></div>
+            <p class="hint">Red days are donations. The outlined day is today.</p>
         </section>
     </main>
 </div>
 <script>
-    function draw(donationDays) {
+    const $ = id => document.getElementById(id);
+    let donationDays = new Set(), offset = 0;
+
+    function draw() {
         const now = new Date();
-        const year = now.getFullYear(), month = now.getMonth();
-        document.getElementById('month').textContent = now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+        const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+        const year = first.getFullYear(), month = first.getMonth();
+        $('month').textContent = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
         const cells = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => html`<div class="head">${d}</div>`);
-        for (let i = 0; i < new Date(year, month, 1).getDay(); i++) cells.push(html`<div></div>`);
+        for (let i = 0; i < first.getDay(); i++) cells.push(html`<div></div>`);
         for (let day = 1; day <= new Date(year, month + 1, 0).getDate(); day++) {
-            const key = new Date(year, month, day).toLocaleDateString('en-CA'); // yyyy-mm-dd
-            cells.push(html`<div class="${donationDays.has(key) ? 'donation' : ''}">${day}</div>`);
+            const date = new Date(year, month, day);
+            const classes = ['day'];
+            if (donationDays.has(date.toLocaleDateString('en-CA'))) classes.push('donation');
+            if (date.toDateString() === now.toDateString()) classes.push('today');
+            cells.push(html`<div class="${classes.join(' ')}">${day}</div>`);
         }
-        document.getElementById('calendar').innerHTML = cells.map(c => c.text).join('');
+        $('calendar').innerHTML = cells.map(c => c.text).join('');
     }
 
     async function load() {
-        const banner = document.getElementById('eligibility');
+        draw();
         try {
             const [me, history] = await Promise.all([api('/users/me'), api('/requests/donor/history')]);
-            banner.textContent = me.eligibleToDonate
-                ? 'You are eligible to donate today.'
-                : `Next donation eligibility: ${formatDate(me.nextEligibleDate)}`;
+            $('eligibility').textContent = me.eligibleToDonate
+                ? 'You can donate today.'
+                : `You can donate again from ${formatDate(me.nextEligibleDate)}.`;
             const days = history.filter(r => r.fulfilledAt).map(r => r.fulfilledAt.slice(0, 10));
             if (me.lastDonationDate) days.push(me.lastDonationDate);
-            draw(new Set(days));
+            donationDays = new Set(days);
+            draw();
         } catch (error) {
-            banner.textContent = error.message;
+            $('eligibility').textContent = error.message;
         }
     }
 
-    if (setupPage('DONOR')) load();
+    if (setupPage('DONOR')) {
+        $('prev').addEventListener('click', () => { offset--; draw(); });
+        $('next').addEventListener('click', () => { offset++; draw(); });
+        load();
+    }
 </script>
 </body>
 </html>
