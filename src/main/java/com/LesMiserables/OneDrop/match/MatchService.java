@@ -1,128 +1,69 @@
 package com.LesMiserables.OneDrop.match;
 
+import com.LesMiserables.OneDrop.common.ApiException;
+import com.LesMiserables.OneDrop.common.BloodType;
 import com.LesMiserables.OneDrop.donor.Donor;
 import com.LesMiserables.OneDrop.donor.DonorRepository;
-import com.LesMiserables.OneDrop.location.Location;
-import com.LesMiserables.OneDrop.location.LocationUtil;
-import com.LesMiserables.OneDrop.match.dto.DonorMatchDTO;
-import com.LesMiserables.OneDrop.match.dto.RequestMatchDTO;
+import com.LesMiserables.OneDrop.donor.DonorSummary;
+import com.LesMiserables.OneDrop.recipient.RecipientRepository;
 import com.LesMiserables.OneDrop.request.Request;
 import com.LesMiserables.OneDrop.request.RequestRepository;
-import jakarta.transaction.Transactional;
-import lombok.RequiredArgsConstructor;
+import com.LesMiserables.OneDrop.request.RequestResponse;
+import com.LesMiserables.OneDrop.request.Status;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.List;
 
 @Service
-@RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class MatchService {
+    private static final List<Status> MATCH_STATUSES = List.of(Status.MATCHED, Status.FULFILLED);
 
-    private final RequestRepository requestRepo;
-    private final DonorRepository donorRepo;
-    private final MatchRepository matchRepo;
-    private final LocationUtil locUtil;
+    private final RequestRepository requests;
+    private final DonorRepository donors;
+    private final RecipientRepository recipients;
 
-    // Donor views compatible requests nearby
-    public List<DonorMatchDTO> findMatchesForDonor(Long donorId, Location donorLocation, double radiusKm) {
-        Donor donor = donorRepo.findById(donorId)
-                .orElseThrow(() -> new RuntimeException("Donor not found"));
+    public MatchService(RequestRepository requests, DonorRepository donors, RecipientRepository recipients) {
+        this.requests = requests;
+        this.donors = donors;
+        this.recipients = recipients;
+    }
 
-        if (donorLocation == null) throw new RuntimeException("Donor location not set");
-
-        List<Request> pendingRequests = requestRepo.findByStatus(Request.Status.PENDING);
-
-        return pendingRequests.stream()
-                // filter by blood compatibility
-                .filter(req -> isBloodCompatible(donor.getBloodType(), req.getBloodType()))
-                // filter by distance within radius
-                .filter(req -> locUtil.distance(donorLocation, req.getLocation()) <= radiusKm)
-                // sort by distance first, then urgency
-                .sorted(Comparator
-                        .comparing((Request req) -> locUtil.distance(donorLocation, req.getLocation()))
-                        .thenComparing(Request::getRequiredBy))
-                .map(req -> new DonorMatchDTO(
-                        req.getId(),
-                        req.getRecipient().getUser().getFullName(),
-                        req.getBloodType(),
-                        req.getLocation(),
-                        req.getRequiredBy(),
-                        locUtil.distance(donorLocation, req.getLocation())
-                ))
+    public List<RequestResponse> matches(String email, boolean asDonor) {
+        if (asDonor) {
+            Long donorId = donors.findByUser_EmailIgnoreCase(email)
+                    .orElseThrow(() -> ApiException.notFound("Donor profile not found"))
+                    .getId();
+            return requests.findByMatchedDonor_IdAndStatusInOrderByRequiredByDesc(donorId, MATCH_STATUSES)
+                    .stream()
+                    .map(RequestResponse::forMatchedDonor)
+                    .toList();
+        }
+        return requests.findByRecipient_IdAndStatusInOrderByRequiredByDesc(recipientId(email), MATCH_STATUSES)
+                .stream()
+                .map(RequestResponse::forRecipient)
                 .toList();
     }
 
-    // Recipient views compatible donors nearby
-    public List<RequestMatchDTO> findMatchesForRequest(Long requestId, Location donorLocation, double radiusKm) {
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RuntimeException("Request not found"));
+    public List<DonorSummary> compatibleDonors(String email, Long requestId) {
+        Long recipientId = recipientId(email);
+        Request request = requests.findById(requestId)
+                .filter(r -> r.getRecipient().getId().equals(recipientId))
+                .orElseThrow(() -> ApiException.notFound("Request not found"));
+        BloodType needed = BloodType.fromLabel(request.getBloodType())
+                .orElseThrow(() -> ApiException.badRequest("Unknown blood type"));
 
-        Location requestLocation = request.getLocation();
-        if (requestLocation == null) throw new RuntimeException("Request location not set");
-
-        List<Donor> donors = donorRepo.findAll();
-
-        return donors.stream()
-                .filter(donor -> isBloodCompatible(donor.getBloodType(), request.getBloodType()))
-                .filter(donor -> donor.isEligibleToDonate())
-                .filter(donor -> locUtil.distance(donorLocation, requestLocation) <= radiusKm)
-                .sorted(Comparator
-                        .comparing((Donor donor) -> locUtil.distance(donorLocation, requestLocation)))
-                .map(donor -> new RequestMatchDTO(
-                        donor.getId(),
-                        donor.getUser().getFullName(),
-                        donor.getBloodType(),
-                        donorLocation,
-                        locUtil.distance(donorLocation, requestLocation)
-                ))
+        return donors.findAll().stream()
+                .filter(Donor::isEligibleToDonate)
+                .filter(d -> BloodType.fromLabel(d.getBloodType()).map(t -> t.canDonateTo(needed)).orElse(false))
+                .map(DonorSummary::of)
                 .toList();
     }
 
-    // Create a match (donor accepts request)
-    @Transactional
-    public Match acceptRequest(Long donorId, Long requestId) {
-        Donor donor = donorRepo.findById(donorId)
-                .orElseThrow(() -> new RuntimeException("Donor not found"));
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RuntimeException("Request not found"));
-
-        if (!donor.isEligibleToDonate()) {
-            throw new RuntimeException("Donor not eligible");
-        }
-        if (request.getStatus() != Request.Status.PENDING) {
-            throw new RuntimeException("Request is not pending");
-        }
-
-        // create match
-        Match match = new Match();
-        match.setDonor(donor);
-        match.setRequest(request);
-        match.setMatchedAt(LocalDateTime.now());
-        matchRepo.save(match);
-
-        // update request status
-        request.setStatus(Request.Status.MATCHED);
-        requestRepo.save(request);
-
-        return match;
-    }
-
-    private boolean isBloodCompatible(String donorBlood, String recipientBlood) {
-        return switch (recipientBlood.toUpperCase()) {
-            case "O-" -> donorBlood.equalsIgnoreCase("O-");
-            case "O+" -> donorBlood.equalsIgnoreCase("O-") || donorBlood.equalsIgnoreCase("O+");
-            case "A-" -> donorBlood.equalsIgnoreCase("O-") || donorBlood.equalsIgnoreCase("A-");
-            case "A+" -> donorBlood.equalsIgnoreCase("O-") || donorBlood.equalsIgnoreCase("O+")
-                    || donorBlood.equalsIgnoreCase("A-") || donorBlood.equalsIgnoreCase("A+");
-            case "B-" -> donorBlood.equalsIgnoreCase("O-") || donorBlood.equalsIgnoreCase("B-");
-            case "B+" -> donorBlood.equalsIgnoreCase("O-") || donorBlood.equalsIgnoreCase("O+")
-                    || donorBlood.equalsIgnoreCase("B-") || donorBlood.equalsIgnoreCase("B+");
-            case "AB-" -> donorBlood.equalsIgnoreCase("O-") || donorBlood.equalsIgnoreCase("A-")
-                    || donorBlood.equalsIgnoreCase("B-") || donorBlood.equalsIgnoreCase("AB-");
-            case "AB+" -> true;
-            default -> false;
-        };
+    private Long recipientId(String email) {
+        return recipients.findByUser_EmailIgnoreCase(email)
+                .orElseThrow(() -> ApiException.notFound("Recipient profile not found"))
+                .getId();
     }
 }

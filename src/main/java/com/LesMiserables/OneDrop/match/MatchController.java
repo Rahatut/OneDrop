@@ -1,49 +1,35 @@
 package com.LesMiserables.OneDrop.match;
 
-import com.LesMiserables.OneDrop.location.Location;
-import com.LesMiserables.OneDrop.match.dto.DonorMatchDTO;
-import com.LesMiserables.OneDrop.match.dto.RequestMatchDTO;
-import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
+import com.LesMiserables.OneDrop.donor.DonorSummary;
+import com.LesMiserables.OneDrop.request.RequestResponse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/matches")
-@RequiredArgsConstructor
 public class MatchController {
+    private final MatchService service;
 
-    private final MatchService matchService;
-
-    // Donor views compatible requests with optional radius
-    @GetMapping("/donor/{donorId}")
-    public ResponseEntity<List<DonorMatchDTO>> getMatchesForDonor(
-            @PathVariable Long donorId,
-            @RequestParam double latitude,
-            @RequestParam double longitude,
-            @RequestParam(defaultValue = "50") double radiusKm
-    ) {
-        Location donorLocation = new Location(latitude, longitude);
-        List<DonorMatchDTO> matches = matchService.findMatchesForDonor(donorId, donorLocation, radiusKm);
-        return ResponseEntity.ok(matches);
+    public MatchController(MatchService service) {
+        this.service = service;
     }
 
-    // Recipient views compatible donors with optional radius
+    /** The signed-in user's matched and fulfilled requests. */
+    @GetMapping
+    public List<RequestResponse> mine(Authentication auth) {
+        boolean asDonor = auth.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_DONOR"));
+        return service.matches(auth.getName(), asDonor);
+    }
+
+    /** Eligible, compatible donors for one of the signed-in recipient's requests. */
     @GetMapping("/request/{requestId}")
-    public ResponseEntity<List<RequestMatchDTO>> getMatchesForRequest(
-            @PathVariable Long requestId,
-            @RequestParam double latitude,
-            @RequestParam double longitude,
-            @RequestParam(defaultValue = "50") double radiusKm
-    ) {
-        Location donorLocation = new Location(latitude, longitude);
-        List<RequestMatchDTO> matches = matchService.findMatchesForRequest(requestId, donorLocation, radiusKm);
-        return ResponseEntity.ok(matches);
+    public List<DonorSummary> compatibleDonors(Authentication auth, @PathVariable Long requestId) {
+        return service.compatibleDonors(auth.getName(), requestId);
     }
 }

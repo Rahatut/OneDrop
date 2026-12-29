@@ -1,154 +1,42 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneDrop | Home</title>
-    <link rel="stylesheet" href="assets/css/global.css" />
-    <link rel="stylesheet" href="assets/css/home.css" />
-    <style>
-        /* Info Cards Section */
-        .cards-container {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 20px;
-            padding: 40px 20px;
-        }
-
-        .info-card {
-            background: #fff;
-            padding: 40px;
-            border-radius: 10px;
-            box-shadow: 0 2px 12px rgba(0,0,0,0.1);
-            width: 400px;
-            text-align: center;
-            transition: transform 0.2s ease;
-        }
-
-        .info-card:hover {
-            transform: translateY(-5px);
-        }
-
-        .info-card h3 {
-            margin-bottom: 15px;
-            color: #dc2626;
-            font-size: 1.5rem;
-        }
-
-        .info-card p {
-            font-size: 1rem;
-            color: #333;
-        }
-
-        /* Stats Section */
-        .stats {
-            text-align: center;
-            padding: 50px 20px;
-            background: #f9fafb;
-        }
-
-        .stats h2 {
-            margin-bottom: 30px;
-        }
-
-        .stat-item {
-            display: inline-block;
-            margin: 0 25px;
-        }
-
-        .stat-item h3 {
-            font-size: 2rem;
-            color: #dc2626;
-            margin-bottom: 5px;
-        }
-
-        .stat-item p {
-            font-size: 1rem;
-            color: #333;
-        }
-    </style>
-    <script src="assets/js/auth.js"></script>
+    <link rel="stylesheet" href="assets/css/app.css">
+    <script src="assets/js/app.js"></script>
 </head>
 <body>
 <header class="navbar">
-    <div class="logo">
-        <span class="one">One</span><span class="drop">Drop</span>
-    </div>
-    <nav id="nav-links">
-        <a href="login.html" class="btn" id="loginBtn">Login</a>
-        <a href="register.html" class="btn" id="registerBtn">Register</a>
-    </nav>
+    <div class="logo">One<span>Drop</span></div>
+    <nav id="nav"></nav>
 </header>
-
 <section class="hero">
     <h1>Connecting Blood Donors and Recipients</h1>
     <p>Find donors, manage requests, and save lives.</p>
-    <a href="user_profile.html" class="btn">Get Started</a>
+    <a href="register.html" class="btn" id="start">Get Started</a>
 </section>
-
-<!-- Info Cards Section -->
-<section class="cards-container">
-    <div class="info-card">
-        <h3>Donors</h3>
-        <p>Join our community of blood donors and help save lives by contributing to those in need.</p>
-    </div>
-    <div class="info-card">
-        <h3>Recipients</h3>
-        <p>Easily find compatible blood donors and manage requests efficiently to get the help you need.</p>
-    </div>
+<section class="info">
+    <div class="card"><h3>Donors</h3><p>Join our community of blood donors and help save lives by contributing to those in need.</p></div>
+    <div class="card"><h3>Recipients</h3><p>Easily find compatible blood donors and manage requests efficiently to get the help you need.</p></div>
 </section>
-
-<!-- Stats Section -->
-<section class="stats">
+<section class="impact">
     <h2>Our Impact</h2>
-    <div class="stat-item">
-        <h3>1,250+</h3>
-        <p>People helped</p>
-    </div>
-    <div class="stat-item">
-        <h3>850+</h3>
-        <p>Donations completed</p>
-    </div>
-    <div class="stat-item">
-        <h3>500+</h3>
-        <p>Active donors</p>
-    </div>
+    <div><h3>1,250+</h3><p>People helped</p></div>
+    <div><h3>850+</h3><p>Donations completed</p></div>
+    <div><h3>500+</h3><p>Active donors</p></div>
 </section>
-
-<footer>
-    <p>© 2025 OneDrop. All rights reserved.</p>
-</footer>
-
+<footer><p>&copy; 2026 OneDrop. All rights reserved.</p></footer>
 <script>
-    // -------------------------------
-    // Dynamic Navbar JS
-    // -------------------------------
-    const nav = document.getElementById('nav-links');
-    const loginBtn = document.getElementById('loginBtn');
-    const registerBtn = document.getElementById('registerBtn');
-    const token = localStorage.getItem('jwtToken');
-    const userRole = localStorage.getItem('userRole');
-
-    if (token) {
-        loginBtn.style.display = 'none';
-        registerBtn.style.display = 'none';
-
-        let dashboardUrl = "#";
-        if (userRole === "DONOR") {
-            dashboardUrl = "donor_dash.html";
-        } else if (userRole === "RECIPIENT") {
-            dashboardUrl = "recipient_dash.html";
-        }
-        // Logged-in view: Dashboard + Profile
-        nav.innerHTML += `
-            <a href="${dashboardUrl}" class="btn">Dashboard</a>
-            <a href="user_profile.html" class="btn">Profile</a>
-            <a href="#" class="btn" onclick="logout()">Logout</a>
-        `;
+    const nav = document.getElementById('nav');
+    if (Session.role) {
+        nav.innerHTML = '<a class="btn" id="dash">Dashboard</a><a href="#" class="btn" id="logout">Logout</a>';
+        document.getElementById('dash').href = Session.home();
+        document.getElementById('start').href = Session.home();
+        document.getElementById('logout').addEventListener('click', e => { e.preventDefault(); Session.logout(); });
     } else {
-        loginBtn.style.display = 'block';
-        registerBtn.style.display = 'block';
+        nav.innerHTML = '<a href="login.html" class="btn">Login</a><a href="register.html" class="btn">Register</a>';
     }
 </script>
 </body>

@@ -1,0 +1,41 @@
+# Render Blueprint: New > Blueprint, then pick this repository.
+databases:
+  - name: onedrop-db
+    plan: free
+    region: singapore
+    databaseName: onedrop
+    user: onedrop
+    ipAllowList: []          # reachable only from inside Render
+
+services:
+  - type: web
+    name: onedrop
+    runtime: docker
+    plan: free
+    region: singapore        # must match the database
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_HOST
+        fromDatabase:
+          name: onedrop-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: onedrop-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: onedrop-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: onedrop-db
+          property: user
+      - key: DB_PASS
+        fromDatabase:
+          name: onedrop-db
+          property: password
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TZ               # request deadlines and donation dates use this time zone
+        value: Asia/Dhaka

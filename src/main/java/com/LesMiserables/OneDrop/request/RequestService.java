@@ -1,197 +1,183 @@
 package com.LesMiserables.OneDrop.request;
 
+import com.LesMiserables.OneDrop.common.ApiException;
+import com.LesMiserables.OneDrop.common.BloodType;
+import com.LesMiserables.OneDrop.common.Geo;
 import com.LesMiserables.OneDrop.donor.Donor;
 import com.LesMiserables.OneDrop.donor.DonorRepository;
-import com.LesMiserables.OneDrop.exceptions.*;
 import com.LesMiserables.OneDrop.recipient.Recipient;
 import com.LesMiserables.OneDrop.recipient.RecipientRepository;
-import com.LesMiserables.OneDrop.request.dto.CreateRequestDTO;
-import com.LesMiserables.OneDrop.request.dto.UpdateRequestDTO;
-import com.LesMiserables.OneDrop.request.dto.RequestDTO;
-import jakarta.transaction.Transactional;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
+/** All request rules. Every method acts for the signed-in user, identified by email. */
 @Service
-@RequiredArgsConstructor
+@Transactional
 public class RequestService {
+    private final RequestRepository requests;
+    private final RecipientRepository recipients;
+    private final DonorRepository donors;
 
-    private final RequestRepository requestRepo;
-    private final RecipientRepository recipientRepo;
-    private final DonorRepository donorRepo;
-
-    // recipient creates request: PENDING
-    public RequestDTO createRequest(CreateRequestDTO dto) {
-        Recipient recipient = recipientRepo.findById(dto.getRecipientId())
-                .orElseThrow(() -> new RecipientNotFoundException("Recipient with id " + dto.getRecipientId() + " not found"));
-
-        Request request = new Request();
-        request.setRecipient(recipient);
-        request.setBloodType(dto.getBloodType());
-        request.setLocation(dto.getLocation());
-        request.setStatus(Request.Status.PENDING);
-        request.setCreatedAt(LocalDateTime.now());
-        request.setRequiredBy(dto.getRequiredBy());
-        request.setMatchedDonor(null);
-        Request saved = requestRepo.save(request);
-        return mapToDto(saved);
+    public RequestService(RequestRepository requests, RecipientRepository recipients, DonorRepository donors) {
+        this.requests = requests;
+        this.recipients = recipients;
+        this.donors = donors;
     }
 
-    // find all requests by a recipient
-    public List<RequestDTO> getRequestsByRecipient(Long recipientId) {
-        return requestRepo.findByRecipient_Id(recipientId)
+    // ----- recipient actions -----
+
+    public RequestResponse create(String email, CreateRequest dto) {
+        BloodType bloodType = BloodType.fromLabel(dto.bloodType())
+                .orElseThrow(() -> ApiException.badRequest("Unknown blood type"));
+
+        Request request = new Request(recipient(email), dto.patientName().trim(), bloodType.label(),
+                dto.hospital().trim(), dto.city().trim(), dto.contactNumber().trim(), dto.urgency(),
+                dto.latitude(), dto.longitude(), dto.requiredBy());
+        return RequestResponse.forRecipient(requests.save(request));
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequestResponse> mine(String email) {
+        return requests.findByRecipient_IdOrderByCreatedAtDesc(recipient(email).getId()).stream()
+                .map(RequestResponse::forRecipient)
+                .toList();
+    }
+
+    public RequestResponse reschedule(String email, Long id, LocalDateTime requiredBy) {
+        Request request = ownedByRecipient(email, id);
+        request.reschedule(requiredBy);
+        return RequestResponse.forRecipient(request);
+    }
+
+    public RequestResponse cancel(String email, Long id) {
+        Request request = ownedByRecipient(email, id);
+        request.cancel();
+        return RequestResponse.forRecipient(request);
+    }
+
+    public RequestResponse complete(String email, Long id) {
+        Request request = ownedByRecipient(email, id);
+        request.fulfil();
+        return RequestResponse.forRecipient(request);
+    }
+
+    public void delete(String email, Long id) {
+        Request request = ownedByRecipient(email, id);
+        if (request.getStatus() == Status.FULFILLED) {
+            throw ApiException.badRequest("Fulfilled requests are part of a donor's history and are kept");
+        }
+        requests.delete(request);
+    }
+
+    // ----- donor actions -----
+
+    /** Open requests this donor's blood can serve, nearest first when a position is given. */
+    @Transactional(readOnly = true)
+    public List<RequestResponse> available(String email, Double latitude, Double longitude, double radiusKm) {
+        Donor donor = donor(email);
+        boolean byDistance = latitude != null && longitude != null;
+
+        var matches = requests
+                .findByStatusAndRequiredByAfterOrderByRequiredByAsc(Status.PENDING, LocalDateTime.now()).stream()
+                .filter(r -> compatible(donor, r))
+                .map(r -> RequestResponse.forBrowsing(r, byDistance && r.getLatitude() != null
+                        ? Geo.distanceKm(latitude, longitude, r.getLatitude(), r.getLongitude())
+                        : null));
+
+        if (byDistance) {
+            matches = matches
+                    .filter(r -> r.distanceKm() != null && r.distanceKm() <= radiusKm)
+                    .sorted(Comparator.comparing(RequestResponse::distanceKm));
+        }
+        return matches.toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequestResponse> upcoming(String email) {
+        return forDonor(email, Status.MATCHED);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequestResponse> history(String email) {
+        return forDonor(email, Status.FULFILLED);
+    }
+
+    public RequestResponse accept(String email, Long id) {
+        Donor donor = donors.findByIdForUpdate(donor(email).getId())
+                .orElseThrow(() -> ApiException.notFound("Donor profile not found"));
+        Request request = locked(id);
+
+        if (!donor.isEligibleToDonate()) {
+            throw ApiException.badRequest("You can donate again from " + donor.nextEligibleDate());
+        }
+        if (requests.existsByMatchedDonor_IdAndStatus(donor.getId(), Status.MATCHED)) {
+            throw ApiException.badRequest("Finish or withdraw from your current donation first");
+        }
+        if (!compatible(donor, request)) {
+            throw ApiException.badRequest("Your blood type is not compatible with this request");
+        }
+        if (request.getRequiredBy().isBefore(LocalDateTime.now())) {
+            throw ApiException.badRequest("This request has expired");
+        }
+        if (request.getRecipient().getUser().getId().equals(donor.getUser().getId())) {
+            throw ApiException.badRequest("You cannot accept your own request");
+        }
+        request.accept(donor);
+        return RequestResponse.forMatchedDonor(request);
+    }
+
+    public void withdraw(String email, Long id) {
+        Donor donor = donor(email);
+        Request request = locked(id);
+        if (request.getMatchedDonor() == null
+                || !Objects.equals(request.getMatchedDonor().getId(), donor.getId())) {
+            throw ApiException.forbidden("You are not matched to this request");
+        }
+        request.withdraw();
+    }
+
+    // ----- helpers -----
+
+    private List<RequestResponse> forDonor(String email, Status status) {
+        return requests.findByMatchedDonor_IdAndStatusInOrderByRequiredByDesc(donor(email).getId(), List.of(status))
                 .stream()
-                .map(this::mapToDto)
-                .collect(Collectors.toList());
+                .map(RequestResponse::forMatchedDonor)
+                .toList();
     }
 
-    // find all requests by donor
-    public List<RequestDTO> getRequestsByDonor(Long donorId) {
-        return requestRepo.findByMatchedDonor_Id(donorId)
-                .stream()
-                .map(this::mapToDto)
-                .collect(Collectors.toList());
+    private static boolean compatible(Donor donor, Request request) {
+        var from = BloodType.fromLabel(donor.getBloodType());
+        var to = BloodType.fromLabel(request.getBloodType());
+        return from.isPresent() && to.isPresent() && from.get().canDonateTo(to.get());
     }
 
-    // get all pending requests
-    public List<RequestDTO> getPendingRequests() {
-        return requestRepo.findByStatus(Request.Status.PENDING)
-                .stream()
-                .map(this::mapToDto)
-                .collect(Collectors.toList());
+    private Donor donor(String email) {
+        return donors.findByUser_EmailIgnoreCase(email)
+                .orElseThrow(() -> ApiException.notFound("Donor profile not found"));
     }
 
-    // update status or required by time for a request
-    public RequestDTO updateRequest(Long requestId, UpdateRequestDTO dto) {
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RequestNotFoundException("Request with id " + requestId + " not found"));
+    private Recipient recipient(String email) {
+        return recipients.findByUser_EmailIgnoreCase(email)
+                .orElseThrow(() -> ApiException.notFound("Recipient profile not found"));
+    }
 
-        if (dto.getStatus() != null) {
-            request.setStatus(dto.getStatus());
+    private Request locked(Long id) {
+        return requests.findByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Request not found"));
+    }
+
+    /** Someone else's request is reported as missing, so ids cannot be probed. */
+    private Request ownedByRecipient(String email, Long id) {
+        Long recipientId = recipient(email).getId();
+        Request request = locked(id);
+        if (!request.getRecipient().getId().equals(recipientId)) {
+            throw ApiException.notFound("Request not found");
         }
-
-        if (dto.getRequiredBy() != null) {
-            request.setRequiredBy(dto.getRequiredBy());
-        }
-
-        return mapToDto(requestRepo.save(request));
+        return request;
     }
-
-    // delete request from database
-    public void deleteRequest(Long requestId) {
-        if (!requestRepo.existsById(requestId)) {
-            throw new RequestNotFoundException("Request not found");
-        }
-        requestRepo.deleteById(requestId);
-    }
-
-    // donor accepts request, matchedDonor added to request: PENDING -> MATCHED
-    @Transactional
-    public RequestDTO acceptRequest(Long requestId, Long donorId) {
-        Donor donor = donorRepo.findById(donorId)
-                .orElseThrow(() -> new DonorNotFoundException("Donor with id " + donorId + " not found"));
-
-        if(!donor.isEligibleToDonate()) {
-            throw new DonorNotEligibleException("Donor not eligible to donate");
-        }
-
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RequestNotFoundException("Request not found"));
-
-        if (request.getStatus() != Request.Status.PENDING) {
-            throw new InvalidRequestActionException("Only pending requests can be accepted");
-        }
-
-        request.setMatchedDonor(donor);
-        request.setStatus(Request.Status.MATCHED);
-        return mapToDto(requestRepo.save(request));
-    }
-
-    // request fulfilled, donor's last donation set to now: MATCHED -> FULFILLED
-    @Transactional
-    public RequestDTO completeRequest(Long requestId) {
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RequestNotFoundException("Request not found"));
-
-        if (request.getStatus() != Request.Status.MATCHED) {
-            throw new InvalidRequestActionException("Only matched requests can be marked fulfilled");
-        }
-
-        Donor donor = request.getMatchedDonor();
-        if (donor == null) {
-            throw new DonorNotFoundException("No donor matched to this request");
-        }
-        donor.setLastDonationDate(LocalDate.now());
-        donorRepo.save(donor);
-
-        request.setStatus(Request.Status.FULFILLED);
-        return mapToDto(requestRepo.save(request));
-    }
-
-    // donor rejects request: MATCHED -> PENDING
-    @Transactional
-    public RequestDTO rejectRequest(Long requestId) {
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RequestNotFoundException("Request not found"));
-
-        if (request.getStatus() != Request.Status.MATCHED) {
-            throw new InvalidRequestActionException("Only matched requests can be rejected by donor");
-        }
-
-        request.setMatchedDonor(null);
-        request.setStatus(Request.Status.PENDING);
-        return mapToDto(requestRepo.save(request));
-    }
-
-    // recipient cancels request: PENDING/MATCHED -> CANCELLED
-    @Transactional
-    public RequestDTO cancelRequest(Long requestId) {
-        Request request = requestRepo.findById(requestId)
-                .orElseThrow(() -> new RequestNotFoundException("Request not found"));
-
-        if (request.getStatus() == Request.Status.FULFILLED || request.getStatus() == Request.Status.EXPIRED) {
-            throw new InvalidRequestActionException("Cannot cancel a fulfilled or expired request");
-        }
-
-        request.setMatchedDonor(null);
-        request.setStatus(Request.Status.CANCELLED);
-        return mapToDto(requestRepo.save(request));
-    }
-
-    // show upcoming accepted/matched requests for donor
-    public List<Request> getUpcomingRequestsForDonor(Long donorId) {
-        return requestRepo.findByMatchedDonor_IdAndStatus(
-                donorId,
-                Request.Status.MATCHED
-        );
-    }
-
-    // fulfilled donation history for donor
-    public List<Request> getDonationHistoryForDonor(Long donorId) {
-        return requestRepo.findByMatchedDonor_IdAndStatus(
-                donorId,
-                Request.Status.FULFILLED
-        );
-    }
-
-    private RequestDTO mapToDto(Request request) {
-        return new RequestDTO(
-                request.getId(),
-                request.getRecipient().getId(),
-                request.getRecipient().getUser().getFullName(),
-                request.getMatchedDonor() != null ? request.getMatchedDonor().getId() : null,
-                request.getMatchedDonor() != null ? request.getMatchedDonor().getUser().getFullName() : null,
-                request.getBloodType(),
-                request.getLocation(),
-                request.getStatus(),
-                request.getCreatedAt(),
-                request.getRequiredBy()
-        );
-    }
-
 }

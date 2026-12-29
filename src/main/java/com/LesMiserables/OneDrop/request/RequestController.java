@@ -1,84 +1,93 @@
 package com.LesMiserables.OneDrop.request;
 
-import com.LesMiserables.OneDrop.request.dto.CreateRequestDTO;
-import com.LesMiserables.OneDrop.request.dto.RequestDTO;
-import com.LesMiserables.OneDrop.request.dto.UpdateRequestDTO;
-import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/requests")
-@RequiredArgsConstructor
 public class RequestController {
+    private final RequestService service;
 
-    private final RequestService requestService;
+    public RequestController(RequestService service) {
+        this.service = service;
+    }
+
+    // ----- recipient -----
 
     @PostMapping
-    public ResponseEntity<RequestDTO> createRequest(@RequestBody CreateRequestDTO dto) {
-        return ResponseEntity.ok(requestService.createRequest(dto));
+    @ResponseStatus(HttpStatus.CREATED)
+    public RequestResponse create(Authentication auth, @Valid @RequestBody CreateRequest dto) {
+        return service.create(auth.getName(), dto);
     }
 
-    @GetMapping("/recipient/{recipientId}")
-    public ResponseEntity<List<RequestDTO>> getRequestsByRecipient(@PathVariable Long recipientId) {
-        return ResponseEntity.ok(requestService.getRequestsByRecipient(recipientId));
+    @GetMapping("/mine")
+    public List<RequestResponse> mine(Authentication auth) {
+        return service.mine(auth.getName());
     }
 
-    @GetMapping("/recipient/{donorId}")
-    public ResponseEntity<List<RequestDTO>> getRequestsByDonor(@PathVariable Long donorId) {
-        return ResponseEntity.ok(requestService.getRequestsByDonor(donorId));
+    @PutMapping("/{id}")
+    public RequestResponse reschedule(Authentication auth, @PathVariable Long id,
+                                      @Valid @RequestBody RescheduleRequest dto) {
+        return service.reschedule(auth.getName(), id, dto.requiredBy());
     }
 
-    @GetMapping("/pending")
-    public ResponseEntity<List<RequestDTO>> getPendingRequests() {
-        return ResponseEntity.ok(requestService.getPendingRequests());
+    @PutMapping("/{id}/cancel")
+    public RequestResponse cancel(Authentication auth, @PathVariable Long id) {
+        return service.cancel(auth.getName(), id);
     }
 
-    @PutMapping("/{requestId}")
-    public ResponseEntity<RequestDTO> updateRequest(
-            @PathVariable Long requestId,
-            @RequestBody UpdateRequestDTO dto
-    ) {
-        return ResponseEntity.ok(requestService.updateRequest(requestId, dto));
+    @PutMapping("/{id}/complete")
+    public RequestResponse complete(Authentication auth, @PathVariable Long id) {
+        return service.complete(auth.getName(), id);
     }
 
-    @PutMapping("/{requestId}/accept")
-    public ResponseEntity<RequestDTO> acceptRequest(@PathVariable Long requestId, @RequestParam Long donorID) {
-        return ResponseEntity.ok(requestService.acceptRequest(requestId, donorID));
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(Authentication auth, @PathVariable Long id) {
+        service.delete(auth.getName(), id);
     }
 
-    @PutMapping("/{requestId}/complete")
-    public ResponseEntity<RequestDTO> completeRequest(@PathVariable Long requestId) {
-        return ResponseEntity.ok(requestService.completeRequest(requestId));
+    // ----- donor -----
+
+    @GetMapping("/available")
+    public List<RequestResponse> available(Authentication auth,
+                                           @RequestParam(required = false) Double latitude,
+                                           @RequestParam(required = false) Double longitude,
+                                           @RequestParam(defaultValue = "50") double radiusKm) {
+        return service.available(auth.getName(), latitude, longitude, radiusKm);
     }
 
-    @PutMapping("/{requestId}/reject")
-    public ResponseEntity<RequestDTO> rejectRequest(@PathVariable Long requestId) {
-        return ResponseEntity.ok(requestService.rejectRequest(requestId));
+    @GetMapping("/donor/upcoming")
+    public List<RequestResponse> upcoming(Authentication auth) {
+        return service.upcoming(auth.getName());
     }
 
-    @PutMapping("/{requestId}/cancel")
-    public ResponseEntity<RequestDTO> cancelRequest(@PathVariable Long requestId) {
-        return ResponseEntity.ok(requestService.cancelRequest(requestId));
+    @GetMapping("/donor/history")
+    public List<RequestResponse> history(Authentication auth) {
+        return service.history(auth.getName());
     }
 
-    @DeleteMapping("/{requestId}")
-    public ResponseEntity<Void> deleteRequest(@PathVariable Long requestId) {
-        requestService.deleteRequest(requestId);
-        return ResponseEntity.noContent().build();
+    @PutMapping("/{id}/accept")
+    public RequestResponse accept(Authentication auth, @PathVariable Long id) {
+        return service.accept(auth.getName(), id);
     }
 
-    @GetMapping("/donor/{donorId}/upcoming")
-    public ResponseEntity<List<Request>> getUpcomingForDonor(@PathVariable Long donorId) {
-        List<Request> requests = requestService.getUpcomingRequestsForDonor(donorId);
-        return ResponseEntity.ok(requests);
-    }
-
-    @GetMapping("/donor/{donorId}/history")
-    public ResponseEntity<List<Request>> getDonationHistory(@PathVariable Long donorId) {
-        List<Request> requests = requestService.getDonationHistoryForDonor(donorId);
-        return ResponseEntity.ok(requests);
+    @PutMapping("/{id}/reject")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void withdraw(Authentication auth, @PathVariable Long id) {
+        service.withdraw(auth.getName(), id);
     }
 }

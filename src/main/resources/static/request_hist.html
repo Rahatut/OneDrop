@@ -4,162 +4,29 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneDrop | Request History</title>
-    <link rel="stylesheet" href="assets/css/global.css" />
-    <link rel="stylesheet" href="assets/css/dashboard.css" />
-    <script src="assets/js/api-config.js"></script>
-    <script src="assets/js/auth.js"></script>
-    <style>
-        .table-container {
-            background: #fff;
-            padding: 20px;
-            border-radius: 10px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            margin-top: 20px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        th, td {
-            text-align: left;
-            padding: 10px;
-            border-bottom: 1px solid #ddd;
-        }
-        th {
-            background: #dc2626;
-            color: white;
-        }
-        tr:hover { background: #f1f1f1; }
-        .empty-message {
-            text-align: center;
-            padding: 20px;
-            color: #555;
-        }
-        .hidden { display: none; }
-        .status-btn {
-            padding: 6px 10px;
-            border: none;
-            border-radius: 5px;
-            cursor: default;
-            color: white;
-            font-weight: bold;
-        }
-        .status-pending { background: #f59e0b; }
-        .status-approved { background: #16a34a; }
-        .status-rejected { background: #dc2626; }
-        .status-completed { background: #16a34a; }
-        .status-cancelled { background: #dc2626; }
-        .status-matched { background: #3b82f6; }
-    </style>
+    <link rel="stylesheet" href="assets/css/app.css">
+    <script src="assets/js/app.js"></script>
 </head>
 <body>
-<div class="dashboard-container">
-    <aside class="sidebar">
-        <h2>OneDrop</h2>
-        <nav>
-            <a href="recipient_dash.html">Dashboard</a>
-            <a href="requests.html">Create Request</a>
-            <a href="request_track.html">Request Update</a>
-            <a href="request_hist.html" class="active">Request History</a>
-        </nav>
-    </aside>
-
+<div class="layout">
     <main class="main-content">
-        <header class="topbar">
-            <h1>Request History</h1>
-        </header>
-
-        <div class="table-container">
-            <h2>Your Past Requests</h2>
-            <table id="historyTable">
-                <thead>
-                <tr>
-                    <th>Request Date</th>
-                    <th>Blood Type</th>
-                    <th>Status</th>
-                    <th>Hospital</th>
-                </tr>
-                </thead>
-                <tbody id="historyBody">
-                <!-- Data will populate here -->
-                </tbody>
+        <header class="topbar"><h1>Request History</h1></header>
+        <section class="panel">
+            <h2>Your past requests</h2>
+            <table>
+                <thead><tr><th>Needed by</th><th>Patient</th><th>Blood type</th><th>Hospital</th><th>Status</th></tr></thead>
+                <tbody id="rows"></tbody>
             </table>
-            <div id="emptyMessage" class="empty-message hidden">No past requests found.</div>
-        </div>
+        </section>
     </main>
 </div>
-
 <script>
-    // Check authentication and initialize page
-    document.addEventListener('DOMContentLoaded', function() {
-        // Check if user is authenticated and is a recipient
-        if (!AuthService.isAuthenticated()) {
-            window.location.href = 'login.html';
-            return;
-        }
-
-        const userInfo = AuthService.getUserInfo();
-        if (!userInfo || userInfo.role !== 'RECIPIENT') {
-            alert('Only recipients can view request history.');
-            window.location.href = 'login.html';
-            return;
-        }
-
-        fetchRequestHistory();
-    });
-
-    const historyBody = document.getElementById("historyBody");
-    const emptyMessage = document.getElementById("emptyMessage");
-
-    function getStatusClass(status) {
-        switch(status?.toUpperCase()) {
-            case 'PENDING': return 'status-pending';
-            case 'APPROVED': return 'status-approved';
-            case 'REJECTED': return 'status-rejected';
-            case 'COMPLETED': return 'status-completed';
-            case 'CANCELLED': return 'status-cancelled';
-            case 'MATCHED': return 'status-matched';
-            default: return '';
-        }
-    }
-
-    async function fetchRequestHistory() {
-        try {
-            // Show loading state
-            historyBody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">Loading...</td></tr>';
-            emptyMessage.classList.add("hidden");
-
-            // For now, we'll fetch all requests since we don't have a specific endpoint for recipient history
-            // In a real implementation, you'd have an endpoint like /api/requests/recipient/{id}/history
-            const requests = await ApiService.get(`${API_CONFIG.endpoints.requests}/pending`);
-
-            if (requests.length === 0) {
-                historyBody.innerHTML = '';
-                emptyMessage.textContent = "No request history found.";
-                emptyMessage.classList.remove("hidden");
-                return;
-            }
-
-            // Clear loading state
-            historyBody.innerHTML = '';
-
-            requests.forEach(req => {
-                const tr = document.createElement("tr");
-                tr.innerHTML = `
-                    <td>${Utils.formatDate(req.requiredDate)}</td>
-                    <td>${req.bloodGroup || '-'}</td>
-                    <td><span class="status-btn ${getStatusClass(req.status)}">${Utils.formatStatus(req.status)}</span></td>
-                    <td>${req.hospital || '-'}</td>
-                `;
-                historyBody.appendChild(tr);
-            });
-
-        } catch (error) {
-            console.error('Error fetching request history:', error);
-            historyBody.innerHTML = '';
-            emptyMessage.textContent = "Failed to fetch request history. Please try again.";
-            emptyMessage.classList.remove("hidden");
-        }
+    if (setupPage('RECIPIENT')) {
+        fillTable(document.getElementById('rows'), 5,
+            async () => (await api('/requests/mine')).filter(r => !['PENDING', 'MATCHED'].includes(r.status)),
+            'No past requests found',
+            r => html`<tr><td>${formatDate(r.requiredBy)}</td><td>${r.patientName}</td><td>${r.bloodType}</td>
+                <td>${r.hospital}</td><td>${badge(r.status)}</td></tr>`);
     }
 </script>
 </body>
