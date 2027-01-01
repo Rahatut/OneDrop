@@ -4,5 +4,6 @@ public enum Role {
     DONOR,
     RECIPIENT,
     BOTH,
-    ADMIN
+    ADMIN,
+    STAFF
 }

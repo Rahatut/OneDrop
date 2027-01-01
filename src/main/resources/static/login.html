@@ -24,6 +24,8 @@
                 <div class="choices">
                     <label class="choice"><input type="radio" name="role" value="DONOR" required><span>Donate blood</span></label>
                     <label class="choice"><input type="radio" name="role" value="RECIPIENT"><span>Request blood</span></label>
+                    <label class="choice full"><input type="radio" name="role" value="STAFF"><span>Work as hospital or blood bank staff</span></label>
+                    <label class="choice full hidden" id="adminChoice"><input type="radio" name="role" value="ADMIN"><span>Manage OneDrop</span></label>
                 </div>
             </fieldset>
             <div class="field"><label for="email">Email</label><input type="email" id="email" autocomplete="email" required></div>
@@ -32,12 +34,17 @@
             <div class="message" id="message" role="status"></div>
         </form>
         <p>New to OneDrop? <a href="register.html">Create an account</a></p>
+        <p class="hint"><a href="login.html?role=ADMIN">Administrator sign in</a></p>
     </div>
 </main>
 <script>
     if (Session.role) location.replace(Session.home());
 
     const form = document.getElementById('form');
+    if (new URLSearchParams(location.search).get('role') === 'ADMIN') {
+        document.getElementById('adminChoice').classList.remove('hidden');
+        form.elements.role.value = 'ADMIN';
+    }
     form.addEventListener('submit', async e => {
         e.preventDefault();
         const button = form.querySelector('button[type=submit]');

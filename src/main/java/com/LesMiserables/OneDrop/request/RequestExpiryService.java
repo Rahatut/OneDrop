@@ -6,26 +6,34 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.List;
 
-/** Closes requests whose time has passed. Runs at startup, then every 15 minutes. */
+/** Closes requests, and any match on them, once the needed day is over. */
 @Service
 public class RequestExpiryService {
-    /** A matched request stays open this long, so the recipient can still confirm the donation. */
-    static final int CONFIRMATION_DAYS = 3;
-
     private final RequestRepository requests;
+    private final RequestAlerts alerts;
     private final Clock clock;
 
-    public RequestExpiryService(RequestRepository requests, Clock clock) {
+    public RequestExpiryService(RequestRepository requests, RequestAlerts alerts, Clock clock) {
         this.requests = requests;
+        this.alerts = alerts;
         this.clock = clock;
     }
 
-    @Scheduled(fixedRate = 15 * 60 * 1000)
+    // Also runs at startup, which catches up after a free Render service has been asleep.
+    @Scheduled(fixedRate = 5 * 60 * 1000)
     @Transactional
     public void expireOverdueRequests() {
         LocalDateTime now = LocalDateTime.now(clock);
-        requests.moveOverdue(Status.PENDING, Status.EXPIRED, now);
-        requests.moveOverdue(Status.MATCHED, Status.EXPIRED, now.minusDays(CONFIRMATION_DAYS));
+        for (Request request : requests.lockOverdue(List.of(Status.PENDING, Status.MATCHED), now)) {
+            boolean matched = request.getStatus() == Status.MATCHED;
+            request.expire();
+            if (matched) {
+                alerts.matchExpired(request);
+            } else {
+                alerts.unmatchedExpired(request);
+            }
+        }
     }
 }

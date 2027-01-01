@@ -15,7 +15,7 @@
         <header class="topbar"><h1>Matches</h1></header>
         <section class="panel table-panel">
             <table>
-                <thead><tr><th>Donor</th><th>Recipient</th><th>Blood group</th><th>Needed by</th><th>Hospital</th><th>Phone</th><th>Status</th></tr></thead>
+                <thead><tr><th>Donor</th><th>Requested by</th><th>Blood group</th><th>Needed by</th><th>Hospital</th><th>Phone</th><th>Status</th></tr></thead>
                 <tbody id="rows"></tbody>
             </table>
         </section>
@@ -26,7 +26,7 @@
     if (role) {
         fillTable(document.getElementById('rows'), 7, () => api('/matches'), 'No matches yet.', r => {
             const phone = role === 'DONOR' ? r.contactNumber : r.donorPhone;
-            return html`<tr><td>${r.donorName}</td><td>${r.recipientName}</td><td><span class="type-tag">${r.bloodType}</span></td>
+            return html`<tr><td>${r.donorName}</td><td>${r.requesterName}</td><td><span class="type-tag">${r.bloodType}</span></td>
                 <td>${formatDate(r.requiredBy)}</td><td>${r.hospital}</td><td>${phone ? html`<a href="tel:${phone}">${phone}</a>` : '-'}</td><td>${badge(r.status)}</td></tr>`;
         });
     }

@@ -14,30 +14,147 @@
     <main class="main-content">
         <header class="topbar"><h1>Profile</h1></header>
         <section class="profile" id="profile"></section>
+
+        <h2 class="section-title">Your area</h2>
+        <form class="panel form-panel" id="cityForm">
+            <div class="field"><label for="city">Area or city</label><input id="city" maxlength="100" placeholder="For example, Dhanmondi or Dhaka"></div>
+            <button class="btn small">Save area</button>
+        </form>
+
+        <h2 class="section-title">Medical details</h2>
+        <form class="panel form-panel" id="healthForm">
+            <p class="hint note">All optional. While you are matched, the other person sees these (your age, not your birth date). Nobody checks them.</p>
+            <div class="pair">
+                <div class="field"><label for="dateOfBirth">Date of birth</label><input type="date" id="dateOfBirth"></div>
+                <div class="field"><label for="weightKg">Weight (kg)</label><input type="number" id="weightKg" min="20" max="300" step="0.1"></div>
+                <div class="field"><label for="hemoglobin">Hemoglobin (g/dL)</label><input type="number" id="hemoglobin" min="3" max="25" step="0.1"></div>
+                <div class="field"><label for="bloodPressure">Blood pressure</label><input id="bloodPressure" pattern="\d{2,3}/\d{2,3}" placeholder="120/80"></div>
+                <div class="field"><label for="lastCheckup">Last check-up</label><input type="date" id="lastCheckup"></div>
+            </div>
+            <div class="field"><label for="conditions">Health conditions</label><textarea id="conditions" maxlength="500" rows="2"></textarea></div>
+            <div class="field"><label for="medications">Medicines you take</label><textarea id="medications" maxlength="500" rows="2"></textarea></div>
+            <div class="field"><label for="allergies">Allergies</label><textarea id="allergies" maxlength="500" rows="2"></textarea></div>
+            <button class="btn small">Save medical details</button>
+        </form>
+
+        <h2 class="section-title">Medical reports</h2>
+        <section class="panel form-panel">
+            <p class="hint note">PDF, JPG or PNG, up to 5 MB each and 5 files. Other users cannot see them, and OneDrop does not read them into the form above.</p>
+            <ul class="files" id="files"></ul>
+            <form id="uploadForm" class="upload">
+                <input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png" aria-label="Report to upload" required>
+                <button class="btn small">Upload file</button>
+            </form>
+        </section>
     </main>
 </div>
 <script>
-    async function load(role) {
-        const box = document.getElementById('profile');
+    const $ = id => document.getElementById(id);
+    const HEALTH_INPUTS = ['dateOfBirth', 'weightKg', 'hemoglobin', 'bloodPressure', 'lastCheckup', 'conditions', 'medications', 'allergies'];
+    const NUMBERS = ['weightKg', 'hemoglobin'];
+
+    function showProfile(me, role) {
+        const fields = [['Email', me.email], ['Phone', me.phone]];
+        if (role === 'DONOR') {
+            fields.push(['Last donated', formatDate(me.lastDonationDate)],
+                ['Can donate', me.eligibleToDonate ? 'Today' : `From ${formatDate(me.nextEligibleDate)}`]);
+        }
+        const t = me.trust;
+        const details = html`<div class="ticket-body"><h2>${me.fullName}</h2>
+            <div class="score">
+                <strong>${t.score}</strong>
+                <div><p><b>${t.level}</b>, trust score out of 100</p>
+                <progress max="100" value="${t.score}" aria-label="Trust score"></progress>
+                <p class="hint">Confirmed: ${t.donations} given, ${t.received} received. Each donation adds 20 and each receipt adds 10.</p></div>
+            </div>
+            <dl class="details">${fields.map(([name, value]) => html`<dt>${name}</dt><dd>${value}</dd>`)}</dl></div>`;
+        $('profile').innerHTML = role === 'DONOR'
+            ? html`<article class="ticket">${ticketLabel(me.bloodType, 'Donor')}${details}</article>`.text
+            : html`<article class="panel">${details}</article>`.text;
+        $('city').value = me.city || '';
+    }
+
+    const fileSize = bytes => bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
+
+    function showFiles(files) {
+        $('files').innerHTML = files.length
+            ? files.map(f => html`<li><span><b>${f.filename}</b><small>${fileSize(f.size)}, ${formatDate(f.uploadedAt)}</small></span>
+                    <span class="actions">
+                        <button type="button" class="btn small quiet" data-download="${f.id}" data-name="${f.filename}">Download</button>
+                        <button type="button" class="btn small quiet" data-delete="${f.id}">Delete file</button>
+                    </span></li>`.text).join('')
+            : '<li class="muted">No files yet.</li>';
+    }
+
+    // The download needs the login token, so it cannot be a plain link.
+    async function download(id, name) {
+        const response = await fetch(`/api/health-profile/files/${id}`, { headers: { Authorization: `Bearer ${Session.token}` } });
+        if (!response.ok) return toast('The file could not be downloaded', true);
+        const url = URL.createObjectURL(await response.blob());
+        const link = Object.assign(document.createElement('a'), { href: url, download: name });
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    async function submit(form, action, done) {
+        const button = form.querySelector('button');
+        button.disabled = true;
         try {
-            const me = await api('/users/me');
-            const fields = [['Name', me.fullName], ['Email', me.email], ['Phone', me.phone]];
-            if (role === 'DONOR') {
-                fields.push(['Last donated', formatDate(me.lastDonationDate)],
-                    ['Can donate', me.eligibleToDonate ? 'Today' : `From ${formatDate(me.nextEligibleDate)}`]);
-            }
-            const details = html`<div class="ticket-body"><h2>${me.fullName}</h2>
-                <dl class="details">${fields.slice(1).map(([name, value]) => html`<dt>${name}</dt><dd>${value}</dd>`)}</dl></div>`;
-            box.innerHTML = role === 'DONOR'
-                ? html`<article class="ticket">${ticketLabel(me.bloodType, 'Donor')}${details}</article>`.text
-                : html`<article class="panel">${details}</article>`.text;
+            await action();
+            toast(done);
         } catch (error) {
-            box.innerHTML = html`<p class="empty">${error.message}</p>`.text;
+            toast(error.message, true);
+        }
+        button.disabled = false;
+    }
+
+    async function load(role) {
+        try {
+            const [me, health, files] = await Promise.all([api('/users/me'), api('/health-profile'), api('/health-profile/files')]);
+            showProfile(me, role);
+            HEALTH_INPUTS.forEach(id => $(id).value = health[id] ?? '');
+            showFiles(files);
+        } catch (error) {
+            $('profile').innerHTML = html`<p class="empty">${error.message}</p>`.text;
         }
     }
 
     const role = setupPage('DONOR', 'RECIPIENT');
-    if (role) load(role);
+    if (role) {
+        const today = new Date().toLocaleDateString('en-CA');
+        $('dateOfBirth').max = $('lastCheckup').max = today;
+
+        $('cityForm').addEventListener('submit', e => {
+            e.preventDefault();
+            submit(e.target, async () => showProfile(await api('/users/me', { method: 'PUT', body: { city: $('city').value } }), role), 'Area saved');
+        });
+        $('healthForm').addEventListener('submit', e => {
+            e.preventDefault();
+            const body = Object.fromEntries(HEALTH_INPUTS.map(id => {
+                const value = $(id).value.trim();
+                return [id, value === '' ? null : NUMBERS.includes(id) ? Number(value) : value];
+            }));
+            submit(e.target, () => api('/health-profile', { method: 'PUT', body }), 'Medical details saved');
+        });
+        $('uploadForm').addEventListener('submit', e => {
+            e.preventDefault();
+            const file = $('file').files[0];
+            if (file.size > 5 * 1048576) return toast('That file is larger than 5 MB', true);
+            const body = new FormData();
+            body.append('file', file);
+            submit(e.target, async () => {
+                showFiles(await api('/health-profile/files', { method: 'POST', body }));
+                e.target.reset();
+            }, 'File uploaded');
+        });
+        $('files').addEventListener('click', async e => {
+            const { download: get, delete: remove, name } = e.target.dataset;
+            if (get) download(get, name);
+            if (remove) runAction(e.target, `/health-profile/files/${remove}`, 'DELETE',
+                async () => showFiles(await api('/health-profile/files')), 'Delete this file?', 'File deleted');
+        });
+        load(role);
+    }
 </script>
 </body>
 </html>

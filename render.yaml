@@ -37,5 +37,9 @@ services:
           property: password
       - key: JWT_SECRET
         generateValue: true
+      - key: ADMIN_EMAIL      # Render asks for these two when you create the Blueprint
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: APP_TIME_ZONE    # request deadlines and donation dates use this time zone
         value: Asia/Dhaka

@@ -1,4 +1,6 @@
 package com.LesMiserables.OneDrop.recipient.dto;
 
-public record RecipientSummary(Long id, String name) {
+import com.LesMiserables.OneDrop.trust.TrustScore;
+
+public record RecipientSummary(Long id, String name, TrustScore trust) {
 }

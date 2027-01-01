@@ -32,7 +32,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/", "/*.html", "/assets/**", "/favicon.ico", "/error").permitAll()
                         .requestMatchers("/actuator/health", "/api/auth/**").permitAll()
-                        .requestMatchers("/api/users/me", "/api/matches").hasAnyRole("DONOR", "RECIPIENT")
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/staff/**").hasRole("STAFF")
+                        .requestMatchers("/api/organizations", "/api/notifications", "/api/notifications/**")
+                                .authenticated()
+                        .requestMatchers("/api/users/me", "/api/matches", "/api/health-profile",
+                                "/api/health-profile/**").hasAnyRole("DONOR", "RECIPIENT")
                         .requestMatchers("/api/donors", "/api/matches/request/*").hasRole("RECIPIENT")
                         .requestMatchers("/api/recipients").hasRole("DONOR")
                         .requestMatchers("/api/requests/available", "/api/requests/donor/**",

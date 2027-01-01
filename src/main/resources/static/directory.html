@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Hospitals and banks</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="assets/css/app.css">
+    <script src="assets/js/app.js"></script>
+</head>
+<body>
+<div class="layout">
+    <main class="main-content">
+        <header class="topbar"><div><h1>Hospitals and blood banks</h1><p>Places that have joined OneDrop.</p></div></header>
+        <div class="search"><input id="search" type="search" aria-label="Search by name, area or blood group" placeholder="Search by name, area or blood group"></div>
+        <section class="filters">
+            <select id="group" aria-label="Has this blood in stock"><option value="">Any blood stock</option></select>
+        </section>
+        <div class="tabs" id="tabs" role="group" aria-label="Kind of place"></div>
+        <section class="cards" id="places"></section>
+    </main>
+</div>
+<script>
+    const $ = id => document.getElementById(id);
+    let places = [], drawTabs;
+
+    const stocked = o => BLOOD_TYPES.filter(type => o.stock[type] > 0);
+    const words = o => [o.name, o.city, o.address, KINDS[o.type], ...stocked(o)];
+
+    function render() {
+        const text = $('search').value.trim(), group = $('group').value;
+        const found = places.filter(o => matchesSearch(text, words(o)) && (!group || o.stock[group] > 0));
+        const tab = drawTabs({
+            ALL: found.length,
+            HOSPITAL: found.filter(o => o.type === 'HOSPITAL').length,
+            BLOOD_BANK: found.filter(o => o.type === 'BLOOD_BANK').length
+        });
+        const shown = found.filter(o => tab === 'ALL' || o.type === tab);
+        $('places').innerHTML = shown.length
+            ? shown.map(o => orgCard(o).text).join('')
+            : `<p class="empty">${places.length ? 'Nothing matches that search.' : 'No hospital or blood bank has been added yet.'}</p>`;
+    }
+
+    async function load() {
+        try {
+            places = await api('/organizations');
+            render();
+        } catch (error) {
+            $('places').innerHTML = html`<p class="empty">${error.message}</p>`.text;
+        }
+    }
+
+    if (setupPage('DONOR', 'RECIPIENT', 'STAFF')) {
+        BLOOD_TYPES.forEach(type => $('group').add(new Option(`${type} in stock`, type)));
+        drawTabs = setupTabs($('tabs'), [['ALL', 'All'], ['HOSPITAL', 'Hospitals'], ['BLOOD_BANK', 'Blood banks']], render);
+        setupSuggestions($('search'), () => [
+            ...places.map(o => ({ label: o.name, note: KINDS[o.type] })),
+            ...places.map(o => ({ label: o.city, note: 'Area' })),
+            ...BLOOD_TYPES.map(type => ({ label: type, note: 'Blood group' }))
+        ], render);
+        $('group').addEventListener('change', render);
+        load();
+    }
+</script>
+</body>
+</html>

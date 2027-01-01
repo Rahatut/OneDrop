@@ -15,7 +15,7 @@
         <header class="topbar"><h1>Recipients</h1></header>
         <section class="panel table-panel">
             <table>
-                <thead><tr><th>Name</th></tr></thead>
+                <thead><tr><th>Name</th><th>Trust</th></tr></thead>
                 <tbody id="rows"></tbody>
             </table>
         </section>
@@ -23,8 +23,8 @@
 </div>
 <script>
     if (setupPage('DONOR')) {
-        fillTable(document.getElementById('rows'), 1, () => api('/recipients'), 'No recipients have registered yet.',
-            r => html`<tr><td>${r.name}</td></tr>`);
+        fillTable(document.getElementById('rows'), 2, () => api('/recipients'), 'No recipients have registered yet.',
+            r => html`<tr><td>${r.name}</td><td>${trustBadge(r.trust)}</td></tr>`);
     }
 </script>
 </body>

@@ -8,6 +8,10 @@ import com.LesMiserables.OneDrop.common.Phone;
 import com.LesMiserables.OneDrop.common.error.ApiException;
 import com.LesMiserables.OneDrop.donor.Donor;
 import com.LesMiserables.OneDrop.donor.DonorRepository;
+import com.LesMiserables.OneDrop.organization.Organization;
+import com.LesMiserables.OneDrop.organization.OrganizationRepository;
+import com.LesMiserables.OneDrop.organization.Staff;
+import com.LesMiserables.OneDrop.organization.StaffRepository;
 import com.LesMiserables.OneDrop.recipient.Recipient;
 import com.LesMiserables.OneDrop.recipient.RecipientRepository;
 import com.LesMiserables.OneDrop.security.JwtService;
@@ -31,12 +35,17 @@ public class AuthService {
     private final UserRepository users;
     private final DonorRepository donors;
     private final RecipientRepository recipients;
+    private final OrganizationRepository organizations;
+    private final StaffRepository staff;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final Clock clock;
 
     public AuthService(UserRepository users, DonorRepository donors, RecipientRepository recipients,
+                       OrganizationRepository organizations, StaffRepository staff,
                        PasswordEncoder passwordEncoder, JwtService jwtService, Clock clock) {
+        this.organizations = organizations;
+        this.staff = staff;
         this.users = users;
         this.donors = donors;
         this.recipients = recipients;
@@ -66,6 +75,14 @@ public class AuthService {
             throw ApiException.conflict("An account with this phone number already exists");
         }
 
+        Organization organization = null;
+        if (role == Role.STAFF) {
+            String code = request.joinCode() == null ? "" : request.joinCode().trim();
+            organization = organizations.findByJoinCodeIgnoreCase(code)
+                    .filter(Organization::isActive)
+                    .orElseThrow(() -> ApiException.badRequest("That staff code is not valid"));
+        }
+
         boolean donates = role == Role.DONOR || role == Role.BOTH;
         BloodType bloodType = null;
         if (donates) {
@@ -85,6 +102,9 @@ public class AuthService {
         if (role == Role.RECIPIENT || role == Role.BOTH) {
             recipients.save(new Recipient(user));
         }
+        if (role == Role.STAFF) {
+            staff.save(new Staff(user, organization));
+        }
 
         // A BOTH account starts as a donor; it can log in as either afterwards.
         Role sessionRole = role == Role.BOTH ? Role.DONOR : role;
@@ -99,8 +119,9 @@ public class AuthService {
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));
 
         Role requested = request.role();
-        boolean allowed = (requested == Role.DONOR || requested == Role.RECIPIENT)
-                && (user.getRole() == requested || user.getRole() == Role.BOTH);
+        // A BOTH account may act as donor or recipient; every other account only as itself.
+        boolean allowed = requested == user.getRole() && requested != Role.BOTH
+                || user.getRole() == Role.BOTH && (requested == Role.DONOR || requested == Role.RECIPIENT);
         if (!allowed) {
             throw ApiException.forbidden("This account is not registered as " + requested.name());
         }

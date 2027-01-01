@@ -31,6 +31,8 @@ public class User {
     @Column(unique = true, nullable = false)
     private String phone;
 
+    private String city;
+
     protected User() {
     }
 
@@ -64,5 +66,17 @@ public class User {
 
     public String getPhone() {
         return phone;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public void moveTo(String city) {
+        this.city = city;
+    }
+
+    public void changePassword(String passwordHash) {
+        this.password = passwordHash;
     }
 }

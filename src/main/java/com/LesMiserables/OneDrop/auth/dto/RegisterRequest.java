@@ -15,5 +15,6 @@ public record RegisterRequest(
         @NotNull Role role,
         @NotBlank String phone,
         String bloodType,           // required for donors only
-        LocalDate lastDonationDate) {
+        LocalDate lastDonationDate,
+        String joinCode) {          // required for hospital and blood bank staff
 }

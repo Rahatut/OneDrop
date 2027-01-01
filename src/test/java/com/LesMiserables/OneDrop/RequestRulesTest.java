@@ -4,10 +4,17 @@ import com.LesMiserables.OneDrop.common.BloodType;
 import com.LesMiserables.OneDrop.common.Phone;
 import com.LesMiserables.OneDrop.common.error.ApiException;
 import com.LesMiserables.OneDrop.donor.Donor;
+import com.LesMiserables.OneDrop.health.FileRules;
+import com.LesMiserables.OneDrop.health.dto.HealthProfileData;
+import com.LesMiserables.OneDrop.health.dto.HealthSummary;
+import com.LesMiserables.OneDrop.organization.Organization;
+import com.LesMiserables.OneDrop.organization.OrganizationType;
 import com.LesMiserables.OneDrop.recipient.Recipient;
 import com.LesMiserables.OneDrop.request.Request;
+import com.LesMiserables.OneDrop.request.RequesterType;
 import com.LesMiserables.OneDrop.request.Status;
 import com.LesMiserables.OneDrop.request.Urgency;
+import com.LesMiserables.OneDrop.trust.TrustScore;
 import com.LesMiserables.OneDrop.user.Role;
 import com.LesMiserables.OneDrop.user.User;
 import org.junit.jupiter.api.Test;
@@ -104,12 +111,55 @@ class RequestRulesTest {
     }
 
     @Test
-    void lateConfirmationIsDatedToTheDayTheBloodWasNeeded() {
+    void anUnconfirmedMatchExpiresAfterTheNeededDay() {
         Donor donor = donor(1, "d@example.com", "O-", null);
         Request request = open();
         request.accept(donor, NOW);
-        request.fulfil(NOW.plusDays(4));
-        assertEquals(TODAY.plusDays(2), donor.getLastDonationDate());
+        assertThrows(ApiException.class, () -> request.fulfil(NOW.plusDays(3)));
+        assertThrows(ApiException.class, () -> request.reschedule(NOW.plusDays(5), NOW.plusDays(3)));
+        request.expire();
+        assertEquals(Status.EXPIRED, request.getStatus());
+        assertFalse(request.sharesContacts());
+        assertEquals(null, donor.getLastDonationDate());
+        assertThrows(ApiException.class, request::expire);
+    }
+
+    @Test
+    void aHospitalNeedUsesTheHospitalsAddress() {
+        Organization hospital = new Organization(OrganizationType.HOSPITAL, "City Hospital", "Road 1", "Dhaka",
+                "01700000000", 23.7, 90.4, "ABCD2345");
+        Request request = new Request(hospital, "Not specified", BloodType.A_POS, "01700000000", Urgency.HIGH,
+                NOW.plusDays(2), NOW);
+        assertEquals(RequesterType.HOSPITAL, request.getRequesterType());
+        assertEquals("City Hospital", request.getRequesterName());
+        assertEquals("Dhaka", request.getCity());
+        assertFalse(request.isOwnedBy(donor(1, "d@example.com", "O-", null)));
+    }
+
+    @Test
+    void trustScoreCountsOnlyConfirmedHistory() {
+        assertEquals("New", TrustScore.of(0, 0).level());
+        assertEquals(10, TrustScore.of(0, 1).score());
+        assertEquals("Trusted", TrustScore.of(2, 0).level());
+        assertEquals(100, TrustScore.of(9, 9).score());
+    }
+
+    @Test
+    void uploadsAreCheckedByContentAndRenamedSafely() {
+        assertEquals("application/pdf", FileRules.detectType("%PDF-1.7".getBytes()).orElse(null));
+        assertEquals("image/jpeg",
+                FileRules.detectType(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0}).orElse(null));
+        assertTrue(FileRules.detectType("<html>".getBytes()).isEmpty());
+        assertEquals("report.pdf", FileRules.safeName("C:\\files\\report.pdf"));
+        assertEquals("evil.pdf", FileRules.safeName("../../ev\"il.pdf"));
+    }
+
+    @Test
+    void theHealthSummaryGivesAgeNotBirthDate() {
+        var data = new HealthProfileData(TODAY.minusYears(30), 62.0, null, "120/80", null, null, null, "Penicillin");
+        assertEquals(30, HealthSummary.of(data, TODAY).age());
+        assertEquals(null, HealthSummary.of(
+                new HealthProfileData(null, null, null, null, null, null, null, null), TODAY));
     }
 
     @Test

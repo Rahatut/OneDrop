@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#470914">
+    <title>OneDrop | Our needs</title>
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="assets/css/app.css">
+    <script src="assets/js/app.js"></script>
+</head>
+<body>
+<div class="layout">
+    <main class="main-content">
+        <header class="topbar"><div><h1 id="name">Our needs</h1><p id="where"></p></div></header>
+        <div class="message" id="message" role="status"></div>
+
+        <form class="panel form-panel" id="needForm">
+            <h2>Post a need</h2>
+            <div class="pair">
+                <div class="field"><label for="bloodType">Blood group</label><select id="bloodType" required></select></div>
+                <div class="field"><label for="donorsNeeded">Donors needed</label><input type="number" id="donorsNeeded" min="1" max="10" value="1" required></div>
+                <div class="field"><label for="urgency">Urgency</label>
+                    <select id="urgency">
+                        <option value="CRITICAL">Critical, today or tomorrow</option>
+                        <option value="HIGH" selected>High, within 3 days</option>
+                        <option value="MEDIUM">Medium, within a week</option>
+                        <option value="LOW">Low, can wait longer</option>
+                    </select></div>
+                <div class="field"><label for="date">Needed by</label><input type="date" id="date" required></div>
+                <div class="field"><label for="patientName">Patient name, optional</label><input id="patientName" maxlength="200"></div>
+                <div class="field"><label for="contactNumber">Contact number, optional</label><input type="tel" id="contactNumber" placeholder="Uses your main number"></div>
+            </div>
+            <button class="btn">Post need</button>
+        </form>
+
+        <h2 class="section-title">Open needs</h2>
+        <section class="cards" id="open"></section>
+
+        <section id="stockSection" class="hidden">
+            <h2 class="section-title">Blood in stock</h2>
+            <form class="panel form-panel" id="stockForm">
+                <div class="stock-grid" id="stockInputs"></div>
+                <button class="btn small">Save stock</button>
+            </form>
+        </section>
+
+        <h2 class="section-title">Closed needs</h2>
+        <section class="panel table-panel">
+            <table>
+                <thead><tr><th>Needed by</th><th>Patient</th><th>Blood group</th><th>Donor</th><th>Status</th></tr></thead>
+                <tbody id="rows"></tbody>
+            </table>
+        </section>
+    </main>
+</div>
+<script>
+    const $ = id => document.getElementById(id);
+    let refresh;
+
+    function showClosed(all) {
+        fillTable($('rows'), 5, async () => all.filter(r => !['PENDING', 'MATCHED'].includes(r.status)),
+            'Donated, cancelled and expired needs appear here.',
+            r => html`<tr><td>${formatDate(r.requiredBy)}</td><td>${r.patientName}</td><td><span class="type-tag">${r.bloodType}</span></td>
+                <td>${r.donorName || '-'}</td><td>${badge(r.status)}</td></tr>`);
+    }
+
+    async function loadOrganization() {
+        try {
+            const o = await api('/staff/organization');
+            $('name').textContent = o.name;
+            $('where').textContent = `${KINDS[o.type]} in ${o.city}`;
+            if (o.type === 'BLOOD_BANK') {
+                $('stockSection').classList.remove('hidden');
+                $('stockInputs').innerHTML = BLOOD_TYPES.map(type => html`
+                    <label>${type}<input type="number" min="0" max="100000" name="${type}" value="${o.stock[type] || 0}"></label>`.text).join('');
+            }
+        } catch (error) {
+            showMessage(error.message, true);
+            $('needForm').classList.add('hidden');
+        }
+    }
+
+    if (setupPage('STAFF')) {
+        BLOOD_TYPES.forEach(type => $('bloodType').add(new Option(type, type)));
+        $('date').min = new Date().toLocaleDateString('en-CA');
+        loadOrganization();
+        refresh = setupOpenRequests($('open'), showClosed,
+            { list: '/staff/requests', base: '/staff/requests', empty: '<p class="empty">No open needs. Post one above.</p>' });
+
+        $('needForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const button = e.target.querySelector('button');
+            button.disabled = true;
+            try {
+                await api('/staff/requests', {
+                    method: 'POST',
+                    body: {
+                        bloodType: $('bloodType').value,
+                        donorsNeeded: Number($('donorsNeeded').value),
+                        urgency: $('urgency').value,
+                        requiredBy: `${$('date').value}T23:59:59`,
+                        patientName: $('patientName').value.trim(),
+                        contactNumber: $('contactNumber').value.trim()
+                    }
+                });
+                e.target.reset();
+                toast('Need posted');
+                await refresh();
+            } catch (error) {
+                toast(error.message, true);
+            }
+            button.disabled = false;
+        });
+        $('stockForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            const units = Object.fromEntries([...e.target.querySelectorAll('input')].map(i => [i.name, Number(i.value)]));
+            try {
+                await api('/staff/stock', { method: 'PUT', body: { units } });
+                toast('Stock saved');
+            } catch (error) {
+                toast(error.message, true);
+            }
+        });
+    }
+</script>
+</body>
+</html>

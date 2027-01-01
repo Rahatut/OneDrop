@@ -15,7 +15,7 @@
         <header class="topbar"><h1>Donors</h1></header>
         <section class="panel table-panel">
             <table>
-                <thead><tr><th>Name</th><th>Blood group</th><th>Last donation</th><th>Can donate now</th></tr></thead>
+                <thead><tr><th>Name</th><th>Blood group</th><th>Last donation</th><th>Can donate now</th><th>Trust</th></tr></thead>
                 <tbody id="rows"></tbody>
             </table>
         </section>
@@ -23,9 +23,9 @@
 </div>
 <script>
     if (setupPage('RECIPIENT')) {
-        fillTable(document.getElementById('rows'), 4, () => api('/donors'), 'No donors have registered yet.', d => html`
+        fillTable(document.getElementById('rows'), 5, () => api('/donors'), 'No donors have registered yet.', d => html`
             <tr><td>${d.name}</td><td><span class="type-tag">${d.bloodType}</span></td><td>${formatDate(d.lastDonationDate)}</td>
-                <td>${d.eligibleToDonate ? 'Yes' : 'Not yet'}</td></tr>`);
+                <td>${d.eligibleToDonate ? 'Yes' : 'Not yet'}</td><td>${trustBadge(d.trust)}</td></tr>`);
     }
 </script>
 </body>

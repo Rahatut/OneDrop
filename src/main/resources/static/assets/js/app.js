@@ -22,6 +22,8 @@ function html(strings, ...values) {
 
 // ----- session -----
 
+const HOMES = { DONOR: 'donor_dash.html', RECIPIENT: 'recipient_dash.html', STAFF: 'staff.html', ADMIN: 'admin.html' };
+
 const Session = {
     get token() { return localStorage.getItem('authToken'); },
 
@@ -40,7 +42,7 @@ const Session = {
     clear() { localStorage.removeItem('authToken'); },
 
     home(role = this.role) {
-        return role === 'DONOR' ? 'donor_dash.html' : role === 'RECIPIENT' ? 'recipient_dash.html' : 'login.html';
+        return HOMES[role] || 'login.html';
     },
 
     logout() {
@@ -53,13 +55,14 @@ const Session = {
 
 async function api(path, { method = 'GET', body } = {}) {
     const headers = {};
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const upload = body instanceof FormData; // the browser sets its own content type for files
+    if (body !== undefined && !upload) headers['Content-Type'] = 'application/json';
     if (Session.role) headers['Authorization'] = `Bearer ${Session.token}`;
 
     const response = await fetch(`/api${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body)
+        body: body === undefined || upload ? body : JSON.stringify(body)
     });
 
     // An expired or rejected session goes back to the login page (but a failed login does not).
@@ -102,6 +105,8 @@ function dueText(requiredBy) {
 
 // ----- page shell -----
 
+const DIRECTORY = ['directory.html', 'Hospitals and banks'];
+const ALERTS = ['alerts.html', 'Alerts'];
 const NAV = {
     DONOR: [
         ['donor_dash.html', 'Home'],
@@ -110,6 +115,8 @@ const NAV = {
         ['donation_calendar.html', 'Calendar'],
         ['matches.html', 'Matches'],
         ['recipients.html', 'Recipients'],
+        DIRECTORY,
+        ALERTS,
         ['profile_page.html', 'Profile']
     ],
     RECIPIENT: [
@@ -119,8 +126,12 @@ const NAV = {
         ['request_hist.html', 'History'],
         ['matches.html', 'Matches'],
         ['donors.html', 'Donors'],
+        DIRECTORY,
+        ALERTS,
         ['profile_page.html', 'Profile']
-    ]
+    ],
+    STAFF: [['staff.html', 'Our needs'], DIRECTORY, ALERTS],
+    ADMIN: [['admin.html', 'Manage']]
 };
 
 const BRAND = html`<a class="brand" href="index.html"><img src="assets/favicon.svg" alt="">OneDrop</a>`;
@@ -147,7 +158,38 @@ function setupPage(...allowed) {
     const nav = sidebar.querySelector('nav');
     const active = nav.querySelector('.active');
     if (active) nav.scrollLeft = active.offsetLeft - nav.offsetLeft - 40;
+    if (role !== 'ADMIN') watchAlerts();
     return role;
+}
+
+// ----- alerts -----
+
+function showUnread(count) {
+    const link = document.querySelector('.sidebar a[href="alerts.html"]');
+    if (!link) return;
+    link.querySelector('.count')?.remove();
+    if (count) link.insertAdjacentHTML('beforeend', html` <span class="count">${count}<span class="sr-only"> unread</span></span>`.text);
+}
+
+/** Checks for news every 20 seconds. A new alert pops up and tells the page to reload its data. */
+function watchAlerts() {
+    let newest = null;
+    async function check() {
+        if (document.hidden) return;
+        try {
+            const { unread, items } = await api('/notifications');
+            showUnread(unread);
+            const latest = items[0];
+            if (newest !== null && latest && latest.id > newest) {
+                toast(latest.message);
+                document.dispatchEvent(new Event('onedrop:alert'));
+            }
+            newest = latest ? latest.id : 0;
+        } catch { /* try again next time */ }
+    }
+    check();
+    setInterval(check, 20000);
+    document.addEventListener('visibilitychange', check);
 }
 
 /** Loads rows into a table body, with loading, empty and error states. */
@@ -176,48 +218,216 @@ function showMessage(text, isError = false) {
     element.classList.toggle('error', isError);
 }
 
+// ----- people and places -----
+
+const KINDS = { INDIVIDUAL: 'Person', HOSPITAL: 'Hospital', BLOOD_BANK: 'Blood bank' };
+const kindTag = type => html`<span class="kind ${type.toLowerCase()}">${KINDS[type]}</span>`;
+
+/** The score counts confirmed donations and receipts. It is not an identity or health check. */
+function trustBadge(trust) {
+    if (!trust) return '';
+    return html`<span class="trust" title="Confirmed: ${trust.donations} given, ${trust.received} received">Trust ${trust.score}, ${trust.level.toLowerCase()}</span>`;
+}
+
+const HEALTH_FIELDS = [
+    ['age', 'Age'], ['weightKg', 'Weight', ' kg'], ['hemoglobin', 'Hemoglobin', ' g/dL'], ['bloodPressure', 'Blood pressure'],
+    ['lastCheckup', 'Last check-up'], ['conditions', 'Conditions'], ['medications', 'Medicines'], ['allergies', 'Allergies']];
+
+/** The short medical summary the other side of an active match may see. */
+function healthSummary(health, whose) {
+    if (!health) return '';
+    const rows = HEALTH_FIELDS.filter(([key]) => health[key] != null).map(([key, label, unit = '']) => html`
+        <dt>${label}</dt><dd>${key === 'lastCheckup' ? formatDate(health[key]) : health[key]}${unit}</dd>`);
+    return html`<details class="health"><summary>${whose} health summary</summary>
+        <dl class="details">${rows}</dl><p class="hint">Entered by them. OneDrop has not checked it.</p></details>`;
+}
+
+const callLink = phone => html`<a href="tel:${phone}">${phone}</a>`;
+
+/** A hospital or blood bank in the directory. */
+function orgCard(o) {
+    const groups = BLOOD_TYPES.filter(type => o.stock[type] > 0);
+    return html`
+        <article class="org">
+            ${kindTag(o.type)}
+            <h3>${o.name}</h3>
+            <p class="muted">${[o.address, o.city].filter(Boolean).join(', ')}</p>
+            <p>Phone ${callLink(o.phone)}</p>
+            ${o.type !== 'BLOOD_BANK' ? '' : groups.length
+                ? html`<p class="stock" aria-label="Units in stock">${groups.map(type => html`<span><strong>${type}</strong> ${o.stock[type]}</span>`)}</p>
+                       <p class="hint">Units in stock as of ${formatDate(o.stockUpdatedAt)}. Phone before you go.</p>`
+                : html`<p class="muted">No stock listed.</p>`}
+        </article>`;
+}
+
+// ----- search -----
+
+/** True when every word typed appears somewhere in the given values. */
+function matchesSearch(text, values) {
+    const haystack = values.filter(Boolean).join(' ').toLowerCase();
+    return text.toLowerCase().split(/\s+/).every(word => haystack.includes(word));
+}
+
+/**
+ * Shows suggestions under a search box. getChoices returns {label, note} items; picking one puts
+ * its label in the box. Works with the mouse, touch, arrow keys, Enter and Escape.
+ */
+function setupSuggestions(input, getChoices, onChange) {
+    const list = document.createElement('ul');
+    list.id = `${input.id}-list`;
+    list.className = 'suggestions';
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+    input.after(list);
+    Object.entries({ role: 'combobox', autocomplete: 'off', 'aria-controls': list.id, 'aria-autocomplete': 'list' })
+        .forEach(([name, value]) => input.setAttribute(name, value));
+    let shown = [], active = -1;
+
+    function close() {
+        list.hidden = true;
+        active = -1;
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+    function open() {
+        const text = input.value.trim();
+        const seen = new Set();
+        shown = getChoices()
+            .filter(c => c.label && !seen.has(c.label.toLowerCase()) && seen.add(c.label.toLowerCase()))
+            .filter(c => matchesSearch(text, [c.label, c.note]) && c.label.toLowerCase() !== text.toLowerCase())
+            .slice(0, 7);
+        list.innerHTML = shown.map((c, i) => html`
+            <li id="${list.id}-${i}" role="option" data-index="${i}"><span>${c.label}</span><small>${c.note}</small></li>`.text).join('');
+        list.hidden = !shown.length;
+        active = -1;
+        input.setAttribute('aria-expanded', String(!list.hidden));
+    }
+    function pick(index) {
+        input.value = shown[index].label;
+        close();
+        onChange();
+    }
+
+    input.addEventListener('input', () => { open(); onChange(); });
+    input.addEventListener('focus', open);
+    input.addEventListener('blur', close);
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') return close();
+        if (list.hidden || !['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+        if (e.key === 'Enter') return active >= 0 ? (e.preventDefault(), pick(active)) : close();
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+        [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === active)));
+        input.setAttribute('aria-activedescendant', `${list.id}-${active}`);
+    });
+    // pointerdown runs before the box loses focus, which would otherwise close the list first
+    list.addEventListener('pointerdown', e => {
+        const item = e.target.closest('li');
+        if (!item) return;
+        e.preventDefault();
+        pick(Number(item.dataset.index));
+    });
+    close();
+}
+
+/** A row of category buttons with counts. Returns a function that redraws it. */
+function setupTabs(box, tabs, onPick) {
+    let current = tabs[0][0];
+    box.addEventListener('click', e => {
+        const button = e.target.closest('button');
+        if (!button) return;
+        current = button.dataset.tab;
+        onPick();
+    });
+    return counts => {
+        box.innerHTML = tabs.map(([key, label]) => html`
+            <button type="button" data-tab="${key}" aria-pressed="${key === current}">${label} <span>${counts[key] ?? 0}</span></button>`.text).join('');
+        return current;
+    };
+}
+
 // ----- request tickets -----
 
 function ticketLabel(type, note, style = '') {
     return html`<div class="ticket-label ${style}"><strong>${type}</strong>${note ? html`<span>${note}</span>` : ''}</div>`;
 }
 
+const urgencyLabel = r => ticketLabel(r.bloodType, r.urgency && titleCase(r.urgency), (r.urgency || '').toLowerCase());
+const patientLine = r => r.patientName === 'Not specified' ? '' : html`<p>Patient: ${r.patientName}</p>`;
+
+/** A hospital asking for three donors posts three requests; donors see them as one card. */
+function groupNeeds(requests) {
+    const groups = new Map();
+    for (const r of requests) {
+        const key = r.requesterType === 'INDIVIDUAL' ? r.id
+            : [r.requesterName, r.bloodType, r.urgency, r.requiredBy, r.patientName, r.createdAt.slice(0, 16)].join('|');
+        const group = groups.get(key);
+        if (group) group.donorsNeeded++;
+        else groups.set(key, { ...r, donorsNeeded: 1 });
+    }
+    return [...groups.values()];
+}
+
 /** An open request, as donors see it. */
 function requestCard(request, canAccept) {
-    const urgency = request.urgency;
     return html`
         <article class="ticket">
-            ${ticketLabel(request.bloodType, urgency && titleCase(urgency), (urgency || '').toLowerCase())}
+            ${urgencyLabel(request)}
             <div class="ticket-body">
+                ${kindTag(request.requesterType)}
                 <h3>${request.hospital || 'Unknown hospital'}</h3>
                 <p class="due">${dueText(request.requiredBy)}</p>
                 <p class="muted">${request.city || '-'}${request.distanceKm == null ? '' : `, ${request.distanceKm.toFixed(1)} km away`}</p>
-                <p>Patient: ${request.patientName}</p>
+                ${patientLine(request)}
+                ${request.requesterType === 'INDIVIDUAL'
+                    ? html`<p>Posted by ${request.requesterName} ${trustBadge(request.requesterTrust)}</p>` : ''}
+                ${request.donorsNeeded > 1 ? html`<p><strong>${request.donorsNeeded} donors needed</strong></p>` : ''}
                 ${canAccept ? html`<button class="btn small" data-accept="${request.id}">Accept request</button>` : ''}
             </div>
         </article>`;
 }
 
-/** One of the recipient's own open requests, with its progress and actions. */
+/** A donation the signed-in donor has accepted. */
+function acceptedCard(r) {
+    return html`
+        <article class="ticket">
+            ${urgencyLabel(r)}
+            <div class="ticket-body">
+                ${kindTag(r.requesterType)}
+                <h3>${r.hospital}, ${r.city}</h3>
+                <p class="due">${dueText(r.requiredBy)}</p>
+                ${patientLine(r)}
+                ${r.requesterType === 'INDIVIDUAL'
+                    ? html`<p>Posted by ${r.requesterName} ${trustBadge(r.requesterTrust)}</p>` : ''}
+                <p>Phone ${callLink(r.contactNumber)} to arrange a time.</p>
+                <p class="muted">Donate by the end of ${formatDate(r.requiredBy)}. If it is not confirmed by then, this match expires.</p>
+                ${healthSummary(r.requesterHealth, `${r.requesterName}'s`)}
+                <button class="btn small quiet" data-withdraw="${r.id}">Withdraw</button>
+            </div>
+        </article>`;
+}
+
+/** An open request, as the person or organization that posted it sees it. */
 function ownRequestCard(r) {
     const matched = r.status === 'MATCHED';
     return html`
         <article class="ticket">
-            ${ticketLabel(r.bloodType, r.urgency && titleCase(r.urgency), (r.urgency || '').toLowerCase())}
+            ${urgencyLabel(r)}
             <div class="ticket-body">
                 <h3>${r.hospital}</h3>
                 <p class="due">${dueText(r.requiredBy)}</p>
-                <p>Patient: ${r.patientName}</p>
+                ${patientLine(r)}
                 <ol class="steps" aria-label="Progress">
                     <li class="done">Posted</li>
                     <li class="${matched ? 'done' : ''}">Donor found</li>
                     <li>Donated</li>
                 </ol>
                 ${matched
-                    ? html`<p><strong>${r.donorName}</strong> is donating. Call <a href="tel:${r.donorPhone}">${r.donorPhone}</a></p>`
+                    ? html`<p><strong>${r.donorName}</strong> accepted. Phone ${callLink(r.donorPhone)}</p>
+                           <p>${trustBadge(r.donorTrust)}</p>
+                           ${healthSummary(r.donorHealth, `${r.donorName}'s`)}
+                           <p class="muted">Mark it as donated by the end of ${formatDate(r.requiredBy)}, or the match expires.</p>`
                     : html`<p class="muted">Waiting for a compatible donor to accept.</p>`}
-                ${matched && dueText(r.requiredBy).startsWith('Was needed')
-                    ? html`<p class="muted">Did the donation happen? Confirm within 3 days of that date, or this request closes.</p>` : ''}
                 <div class="actions">
                     ${matched ? html`<button class="btn small" data-complete="${r.id}">Mark as donated</button>` : ''}
                     <button class="btn small quiet" data-cancel="${r.id}">Cancel request</button>
@@ -226,15 +436,15 @@ function ownRequestCard(r) {
         </article>`;
 }
 
-/** Draws the recipient's open requests into a .cards box and wires up their buttons. */
-function setupOpenRequests(box, onLoad = () => {}) {
+/** Draws the open requests of a recipient (or of an organization) and wires up their buttons. */
+function setupOpenRequests(box, onLoad = () => {}, { list = '/requests/mine', base = '/requests', empty } = {}) {
     async function refresh() {
         try {
-            const all = await api('/requests/mine');
+            const all = await api(list);
             const open = all.filter(r => r.status === 'PENDING' || r.status === 'MATCHED');
             box.innerHTML = open.length
                 ? open.map(r => ownRequestCard(r).text).join('')
-                : '<div class="empty">You have no open requests.<br><a class="btn" href="requests.html">Request blood</a></div>';
+                : empty || '<div class="empty">You have no open requests.<br><a class="btn" href="requests.html">Request blood</a></div>';
             onLoad(all);
         } catch (error) {
             box.innerHTML = html`<p class="empty">${error.message}</p>`.text;
@@ -242,10 +452,12 @@ function setupOpenRequests(box, onLoad = () => {}) {
     }
     box.addEventListener('click', e => {
         const { complete, cancel } = e.target.dataset;
-        if (complete) runAction(e.target, `/requests/${complete}/complete`, 'PUT', refresh, 'Has the donation taken place?', 'Marked as donated');
-        if (cancel) runAction(e.target, `/requests/${cancel}/cancel`, 'PUT', refresh, 'Cancel this request?', 'Request cancelled');
+        if (complete) runAction(e.target, `${base}/${complete}/complete`, 'PUT', refresh, 'Has the donation taken place?', 'Marked as donated');
+        if (cancel) runAction(e.target, `${base}/${cancel}/cancel`, 'PUT', refresh, 'Cancel this request?', 'Request cancelled');
     });
+    document.addEventListener('onedrop:alert', refresh);
     refresh();
+    return refresh;
 }
 
 // ----- dialogs and actions -----

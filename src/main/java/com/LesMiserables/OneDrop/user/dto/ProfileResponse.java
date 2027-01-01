@@ -1,5 +1,7 @@
 package com.LesMiserables.OneDrop.user.dto;
 
+import com.LesMiserables.OneDrop.trust.TrustScore;
+
 import java.time.LocalDate;
 
 public record ProfileResponse(
@@ -9,5 +11,7 @@ public record ProfileResponse(
         String bloodType,
         LocalDate lastDonationDate,
         Boolean eligibleToDonate,
-        LocalDate nextEligibleDate) {
+        LocalDate nextEligibleDate,
+        String city,
+        TrustScore trust) {
 }
