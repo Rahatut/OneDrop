@@ -5,8 +5,6 @@ donors find and accept them, and both sides track the result.
 
 Spring Boot 3.5 (Java 21), PostgreSQL, JWT login, and a static HTML/JavaScript frontend served by the same app.
 
-<<<<<<< HEAD
-=======
 ## Deploy to Render
 
 1. Push this project to a GitHub repository, with `pom.xml`, `Dockerfile` and `render.yaml` at the top level.
@@ -22,7 +20,6 @@ Limits of Render's free plans (see https://render.com/docs/free):
 - A free database **expires 30 days after creation**. Upgrade it if you need to keep the data.
 - Only one free database can be active per workspace.
 
->>>>>>> 320cce2 (new features)
 ## Run locally
 
 You need Java 21, Maven and PostgreSQL.
